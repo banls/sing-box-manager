@@ -733,12 +733,12 @@ cmd_install() {
         info "安装 sing-box..."
         local arch=$(uname -m)
         local sing_ver="1.13.12"
-        local sing_url="https://github.com/SagerNet/sing-box/releases/download/v${sing_ver}/sing-box-${sing_ver}-linux-${arch}.tar.gz"
+        local sing_url="https://gitee.com/banls/sing-box/releases/download/v${sing_ver}/sing-box-${sing_ver}-linux-${arch}.tar.gz"
 
         cd /tmp
         curl -L -o sing-box.tar.gz "$sing_url" 2>/dev/null || {
             warn "自动下载失败，请手动安装 sing-box"
-            warn "  https://github.com/SagerNet/sing-box/releases"
+            warn "  https://gitee.com/banls/sing-box/releases"
         }
         if [ -f sing-box.tar.gz ]; then
             tar xzf sing-box.tar.gz

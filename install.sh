@@ -40,12 +40,12 @@ fi
 # 安装 sing-box
 if ! command -v sing-box &>/dev/null; then
     SING_VER="1.13.12"
-    SING_URL="https://github.com/SagerNet/sing-box/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
+    SING_URL="https://gitee.com/banls/sing-box/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
 
     info "下载 sing-box v${SING_VER}..."
     cd /tmp
     curl -L -o sing-box.tar.gz "$SING_URL" 2>/dev/null || {
-        err "下载失败，请手动安装: https://github.com/SagerNet/sing-box/releases"
+        err "下载失败，请手动安装: https://gitee.com/banls/sing-box/releases"
         exit 1
     }
     tar xzf sing-box.tar.gz
