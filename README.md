@@ -41,9 +41,8 @@ sudo bash install.sh
 sb add
 
 # 2. 设置哪些网站走代理
-sb route add github.com
-sb route add google.com
-sb route add discord.com
+sb route preset          # 一键加载常用被墙域名 (20个)
+sb apply                  # 生效!
 
 # 3. 生效!
 sb apply
@@ -59,6 +58,7 @@ sb apply
 | `sb list` | 列出所有代理，`●` 标记当前使用的 |
 | `sb use [name]` | 切换代理 (像 `nvm use`) |
 | `sb delete [name]` | 删除代理 |
+| `sb route preset` | 一键加载常用被墙域名 (Google, YouTube, GitHub 等) |
 | `sb route add <domain>` | 指定域名走代理 |
 | `sb route list` | 查看所有域名路由 |
 | `sb route delete <domain>` | 删除路由 |
@@ -110,6 +110,7 @@ $ sb apply             # 生效
 ### 场景 3: 不同站点走不同代理
 
 ```bash
+$ sb route preset                     # 一键加载常用域名
 $ sb route add github.com jp-tokyo    # GitHub 走日本
 $ sb route add google.com us-west     # Google 走美国
 $ sb route add zhihu.com              # 不加代理名=走当前代理

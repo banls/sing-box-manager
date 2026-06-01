@@ -348,8 +348,56 @@ cmd_route() {
             echo
             ;;
 
+        preset)
+            # 一键加载常用被墙域名
+            local cur=$(current_proxy)
+            [ -z "$cur" ] && err "没有活动代理，请先 'sb add' 和 'sb use'" && return 1
+
+            local preset_domains=(
+                "google.com"
+                "youtube.com"
+                "twitter.com"
+                "x.com"
+                "facebook.com"
+                "instagram.com"
+                "github.com"
+                "discord.com"
+                "reddit.com"
+                "wikipedia.org"
+                "openai.com"
+                "chatgpt.com"
+                "anthropic.com"
+                "telegram.org"
+                "whatsapp.com"
+                "spotify.com"
+                "netflix.com"
+                "medium.com"
+                "docker.com"
+                "cloudflare.com"
+            )
+
+            echo
+            echo -e "  ${BOLD}正在加载预设域名路由...${NC}"
+            echo "  ───────────────────────────"
+            local added=0 skipped=0
+            for domain in "${preset_domains[@]}"; do
+                if grep -q "^$domain " "$ROUTE_FILE" 2>/dev/null; then
+                    echo -e "  ${DIM}⏭  跳过 (已存在)${NC}  $domain"
+                    ((skipped++))
+                else
+                    echo "$domain $cur" >> "$ROUTE_FILE"
+                    echo -e "  ${GREEN}✓${NC}  $domain → ${CYAN}$cur${NC}"
+                    ((added++))
+                fi
+            done
+            echo "  ───────────────────────────"
+            echo -e "  ${GREEN}新增 $added${NC}, ${DIM}跳过 $skipped${NC}"
+            echo -e "  ${DIM}运行 'sb apply' 使更改生效${NC}"
+            echo
+            ;;
+
         *)
-            echo "用法: sb route [list|add|delete] [domain] [proxy]"
+            echo "用法: sb route [list|add|delete|preset] [domain] [proxy]"
             ;;
     esac
 }
@@ -820,6 +868,7 @@ cmd_help() {
     echo
     echo -e "  ${DIM}示例:${NC}"
     echo -e "    sb add                    # 添加你的第一个代理"
+    echo -e "    sb route preset           # 一键加载常用被墙域名"
     echo -e "    sb route add github.com   # github 走代理"
     echo -e "    sb route add google.com   # google 走代理"
     echo -e "    sb apply                  # 生效!"

@@ -115,7 +115,8 @@ echo -e "  ${GREEN}━━━━━━━━━━━━━━━━━━━━�
 echo
 echo "  快速开始:"
 echo "    sb add                # 添加 VMess 代理"
-echo "    sb route add github.com  # 设置域名走代理"
+echo "    sb use <名称>          # 切换到该代理"
+echo "    sb route preset         # 一键加载常用被墙域名"
 echo "    sb apply              # 应用配置"
 echo
 echo "  常用命令:"
