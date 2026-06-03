@@ -43,21 +43,31 @@ if ! command -v sing-box &>/dev/null; then
     GITEE_URL="https://gitee.com/banls/sing-box/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
     GH_URL="https://github.com/SagerNet/sing-box/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
 
+    download_singbox() {
+        local url="$1" label="$2" timeout="$3"
+        rm -f sing-box.tar.gz
+        info "从 ${label} 下载..."
+        if curl -L --max-time "${timeout}" --retry 2 -o sing-box.tar.gz "$url" 2>/dev/null \
+            && [ -s sing-box.tar.gz ] \
+            && gzip -t sing-box.tar.gz 2>/dev/null; then
+            ok "${label} 下载成功"
+            return 0
+        fi
+        rm -f sing-box.tar.gz
+        return 1
+    }
+
     info "下载 sing-box v${SING_VER} (${ARCH})..."
     cd /tmp
-    info "尝试 Gitee 镜像..."
-    if curl -L --max-time 60 -o sing-box.tar.gz "$GITEE_URL" 2>/dev/null && [ -s sing-box.tar.gz ]; then
-        ok "Gitee 下载成功"
+    if download_singbox "$GITEE_URL" "Gitee 镜像" 120; then
+        :
+    elif download_singbox "$GH_URL" "GitHub" 180; then
+        :
     else
-        warn "Gitee 下载失败，尝试 GitHub..."
-        rm -f sing-box.tar.gz
-        if ! curl -L --max-time 120 -o sing-box.tar.gz "$GH_URL" 2>/dev/null || [ ! -s sing-box.tar.gz ]; then
-            err "下载失败，请手动下载:"
-            err "  Gitee:  $GITEE_URL"
-            err "  GitHub: $GH_URL"
-            exit 1
-        fi
-        ok "GitHub 下载成功"
+        err "下载失败，请手动下载:"
+        err "  Gitee:  $GITEE_URL"
+        err "  GitHub: $GH_URL"
+        exit 1
     fi
     tar xzf sing-box.tar.gz
     cp sing-box-*/sing-box /usr/bin/
