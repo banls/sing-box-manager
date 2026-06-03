@@ -779,15 +779,34 @@ cmd_install() {
     # 检查 sing-box
     if ! command -v sing-box &>/dev/null; then
         info "安装 sing-box..."
-        local arch=$(uname -m)
-        local sing_ver="1.13.12"
-        local sing_url="https://gitee.com/banls/sing-box/releases/download/v${sing_ver}/sing-box-${sing_ver}-linux-${arch}.tar.gz"
+        local uname_m=$(uname -m)
+        local arch
+        case "$uname_m" in
+            aarch64|arm64) arch="arm64" ;;
+            x86_64|amd64)   arch="amd64" ;;
+            *) err "不支持的架构: $uname_m"; return 1 ;;
+        esac
 
+        local sing_ver="1.13.12"
+        local gitee_url="https://gitee.com/banls/sing-box/releases/download/v${sing_ver}/sing-box-${sing_ver}-linux-${arch}.tar.gz"
+        local gh_url="https://github.com/SagerNet/sing-box/releases/download/v${sing_ver}/sing-box-${sing_ver}-linux-${arch}.tar.gz"
+
+        info "下载 sing-box v${sing_ver} (${arch})..."
         cd /tmp
-        curl -L -o sing-box.tar.gz "$sing_url" 2>/dev/null || {
-            warn "自动下载失败，请手动安装 sing-box"
-            warn "  https://gitee.com/banls/sing-box/releases"
-        }
+        info "尝试 Gitee 镜像..."
+        if curl -L --max-time 60 -o sing-box.tar.gz "$gitee_url" 2>/dev/null && [ -s sing-box.tar.gz ]; then
+            ok "Gitee 下载成功"
+        else
+            warn "Gitee 下载失败，尝试 GitHub..."
+            rm -f sing-box.tar.gz
+            if ! curl -L --max-time 120 -o sing-box.tar.gz "$gh_url" 2>/dev/null || [ ! -s sing-box.tar.gz ]; then
+                err "下载失败，请手动安装 sing-box"
+                err "  Gitee:  $gitee_url"
+                err "  GitHub: $gh_url"
+                return 1
+            fi
+            ok "GitHub 下载成功"
+        fi
         if [ -f sing-box.tar.gz ]; then
             tar xzf sing-box.tar.gz
             cp sing-box-*/sing-box /usr/bin/

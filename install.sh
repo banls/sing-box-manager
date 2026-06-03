@@ -22,13 +22,13 @@ echo -e "${NC}"
 [ "${EUID:-$(id -u)}" -eq 0 ] || { err "需要 root 权限"; exit 1; }
 
 # 检测架构
-ARCH=$(uname -m)
-case "$ARCH" in
+UNAME_M=$(uname -m)
+case "$UNAME_M" in
     aarch64|arm64) ARCH="arm64" ;;
     x86_64|amd64)  ARCH="amd64" ;;
-    *) err "不支持的架构: $ARCH"; exit 1 ;;
+    *) err "不支持的架构: $UNAME_M"; exit 1 ;;
 esac
-info "检测到架构: $ARCH"
+info "检测到架构: $UNAME_M → $ARCH"
 
 # 安装 jq
 if ! command -v jq &>/dev/null; then
@@ -40,14 +40,25 @@ fi
 # 安装 sing-box
 if ! command -v sing-box &>/dev/null; then
     SING_VER="1.13.12"
-    SING_URL="https://gitee.com/banls/sing-box/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
+    GITEE_URL="https://gitee.com/banls/sing-box/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
+    GH_URL="https://github.com/SagerNet/sing-box/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
 
-    info "下载 sing-box v${SING_VER}..."
+    info "下载 sing-box v${SING_VER} (${ARCH})..."
     cd /tmp
-    curl -L -o sing-box.tar.gz "$SING_URL" 2>/dev/null || {
-        err "下载失败，请手动安装: https://gitee.com/banls/sing-box/releases"
-        exit 1
-    }
+    info "尝试 Gitee 镜像..."
+    if curl -L --max-time 60 -o sing-box.tar.gz "$GITEE_URL" 2>/dev/null && [ -s sing-box.tar.gz ]; then
+        ok "Gitee 下载成功"
+    else
+        warn "Gitee 下载失败，尝试 GitHub..."
+        rm -f sing-box.tar.gz
+        if ! curl -L --max-time 120 -o sing-box.tar.gz "$GH_URL" 2>/dev/null || [ ! -s sing-box.tar.gz ]; then
+            err "下载失败，请手动下载:"
+            err "  Gitee:  $GITEE_URL"
+            err "  GitHub: $GH_URL"
+            exit 1
+        fi
+        ok "GitHub 下载成功"
+    fi
     tar xzf sing-box.tar.gz
     cp sing-box-*/sing-box /usr/bin/
     chmod +x /usr/bin/sing-box
