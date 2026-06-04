@@ -40,7 +40,7 @@ fi
 # 安装 sing-box
 if ! command -v sing-box &>/dev/null; then
     SING_VER="1.13.12"
-    GITEE_URL="https://gitee.com/banls/sing-box/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
+    GITEE_URL="https://gitee.com/banls/sing-box-manager/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
     GH_URL="https://github.com/SagerNet/sing-box/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
 
     download_singbox() {

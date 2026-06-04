@@ -788,7 +788,7 @@ cmd_install() {
         esac
 
         local sing_ver="1.13.12"
-        local gitee_url="https://gitee.com/banls/sing-box/releases/download/v${sing_ver}/sing-box-${sing_ver}-linux-${arch}.tar.gz"
+        local gitee_url="https://gitee.com/banls/sing-box-manager/releases/download/v${sing_ver}/sing-box-${sing_ver}-linux-${arch}.tar.gz"
         local gh_url="https://github.com/SagerNet/sing-box/releases/download/v${sing_ver}/sing-box-${sing_ver}-linux-${arch}.tar.gz"
 
         info "下载 sing-box v${sing_ver} (${arch})..."
