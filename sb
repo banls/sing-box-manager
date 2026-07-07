@@ -10,6 +10,10 @@
 #   sb delete [name] 删除代理
 #   sb route        管理域名路由规则
 #   sb apply        生成配置并重启 sing-box
+#   sb stop         停止 sing-box 服务
+#   sb start        启动 sing-box 服务
+#   sb enable       开机自启 sing-box
+#   sb disable      关闭开机自启 + 停止 sing-box (完全停用代理)
 #   sb status       查看当前状态
 #   sb backup       备份当前配置
 #   sb install      一键初始化 (首次使用)
@@ -276,6 +280,15 @@ cmd_delete() {
         if [ -n "$next" ]; then
             ln -sf "$next" "$CURRENT_LINK"
             ok "已自动切换到: $(basename "$next" .json)"
+            echo -e "  ${DIM}运行 'sb apply' 使更改生效${NC}"
+        else
+            # 没有其他代理了，停止 sing-box
+            warn "已无可用代理"
+            if systemctl is-active --quiet sing-box 2>/dev/null; then
+                systemctl stop sing-box 2>/dev/null
+                ok "sing-box 已停止（无可用代理）"
+            fi
+            echo -e "  ${DIM}代理配置已保留。添加新代理后运行 'sb apply' 即可恢复${NC}"
         fi
     fi
 
@@ -572,6 +585,7 @@ cmd_apply() {
     current=$(current_proxy)
     if [ -z "$current" ]; then
         err "没有活动代理！请先 'sb use <名称>'"
+        echo -e "  ${DIM}或者运行 'sb disable' 完全停用代理${NC}"
         return 1
     fi
     info "当前代理: ${GREEN}$current${NC}"
@@ -876,6 +890,91 @@ UNIT
     echo
 }
 
+#===== 停止 sing-box =====
+cmd_stop() {
+    require_root
+    echo
+    if systemctl is-active --quiet sing-box 2>/dev/null; then
+        systemctl stop sing-box
+        ok "sing-box 已停止"
+    else
+        info "sing-box 未在运行"
+    fi
+    echo
+}
+
+#===== 启动 sing-box =====
+cmd_start() {
+    require_root
+    echo
+    local current
+    current=$(current_proxy)
+    if [ -z "$current" ]; then
+        err "没有活动代理！请先 'sb use <名称>'"
+        echo -e "  ${DIM}或者运行 'sb disable' 完全停用代理${NC}"
+        return 1
+    fi
+    if [ ! -f "$SINGBOX_CONF" ]; then
+        err "配置文件不存在，请先运行 'sb apply'"
+        return 1
+    fi
+    if systemctl start sing-box 2>/dev/null; then
+        sleep 1
+        if systemctl is-active --quiet sing-box 2>/dev/null; then
+            ok "sing-box 已启动 ✅"
+        else
+            err "sing-box 启动失败"
+            systemctl status sing-box --no-pager -l 2>/dev/null | tail -5
+            return 1
+        fi
+    else
+        err "无法启动 sing-box 服务"
+        return 1
+    fi
+    echo
+}
+
+#===== 开启开机自启 =====
+cmd_enable() {
+    require_root
+    echo
+    systemctl enable sing-box 2>/dev/null
+    ok "sing-box 开机自启已开启"
+    # 如果当前未运行，提示启动
+    if ! systemctl is-active --quiet sing-box 2>/dev/null; then
+        info "sing-box 当前未运行，运行 'sb start' 启动"
+    fi
+    echo
+}
+
+#===== 关闭开机自启 + 停止服务 (完全停用代理) =====
+cmd_disable() {
+    require_root
+    echo
+    echo -e "  ${BOLD}完全停用代理${NC}"
+    echo "  ───────────────────────────"
+
+    # 停止服务
+    if systemctl is-active --quiet sing-box 2>/dev/null; then
+        systemctl stop sing-box
+        ok "sing-box 服务已停止"
+    else
+        info "sing-box 服务未运行"
+    fi
+
+    # 关闭开机自启
+    systemctl disable sing-box 2>/dev/null
+    ok "sing-box 开机自启已关闭"
+
+    echo
+    echo -e "  ${GREEN}代理已完全停用${NC}"
+    echo -e "  ${DIM}代理配置已保留，随时可用以下命令恢复:${NC}"
+    echo -e "    ${GREEN}sb enable${NC}   重新开启开机自启"
+    echo -e "    ${GREEN}sb start${NC}    启动 sing-box"
+    echo -e "    ${GREEN}sb apply${NC}    重新生成配置并启动"
+    echo
+}
+
 #===== 帮助 =====
 cmd_help() {
     banner
@@ -887,6 +986,10 @@ cmd_help() {
     printf "  ${GREEN}%-22s${NC} %s\n" "delete [name]" "删除代理"
     printf "  ${GREEN}%-22s${NC} %s\n" "route"      "管理域名路由 (add/delete/list)"
     printf "  ${GREEN}%-22s${NC} %s\n" "apply"      "生成配置 & 重启 sing-box"
+    printf "  ${GREEN}%-22s${NC} %s\n" "stop"       "停止 sing-box 服务"
+    printf "  ${GREEN}%-22s${NC} %s\n" "start"      "启动 sing-box 服务"
+    printf "  ${GREEN}%-22s${NC} %s\n" "enable"     "开启 sing-box 开机自启"
+    printf "  ${GREEN}%-22s${NC} %s\n" "disable"    "关闭自启 + 停止 sing-box (完全停用代理)"
     printf "  ${GREEN}%-22s${NC} %s\n" "status"     "查看当前状态"
     printf "  ${GREEN}%-22s${NC} %s\n" "import"     "从现有配置导入代理"
     printf "  ${GREEN}%-22s${NC} %s\n" "backup"     "备份当前所有配置"
@@ -923,6 +1026,10 @@ main() {
         backup)    cmd_backup ;;
         import)    cmd_import ;;
         install)   cmd_install "$@" ;;
+        stop)       cmd_stop "$@" ;;
+        start)      cmd_start "$@" ;;
+        enable)     cmd_enable "$@" ;;
+        disable)    cmd_disable "$@" ;;
         help|-h|--help|"") cmd_help ;;
         *)
             err "未知命令: $cmd"

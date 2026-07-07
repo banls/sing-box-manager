@@ -1,202 +1,137 @@
 # sb — sing-box 代理管理器
 
-> 像 nvm 管理 Node 一样管理 sing-box 代理  
-> 交互式配置 VMess，零手动编辑 JSON
+> 像 nvm 管理 Node 一样管理 sing-box 代理
+> 专为无屏 ARM 设备设计（OnePlus 6 / Kali NetHunter Pro），适用于任何 Linux
 
----
-
-## 它解决了什么
-
-原生 sing-box 配置需要手写 JSON，改个代理得：
-1. 手动编辑 `/etc/sing-box/config.json`
-2. 自己保证 JSON 格式正确
-3. 手动重启服务
-4. 出错了没备份，哭
-
-`sb` 把这些都自动化了：**交互式添加代理 → 一键切换 → 自动生成配置 → 自动重启**
-
----
-
-## 安装
+## 🚀 一键安装
 
 ```bash
-# 一键安装 (需要 root)
-curl -fsSL https://gitee.com/banls/sing-box-manager/raw/main/install.sh | sudo bash
+curl -fsSL https://gitee.com/banls/sing-box-manager/raw/master/install.sh | bash
 ```
 
-或者克隆使用:
+或克隆后安装：
 
 ```bash
 git clone https://gitee.com/banls/sing-box-manager.git
-cd sing-box-manager
-sudo bash install.sh
+cd sing-box-manager && bash install.sh
 ```
 
----
+## ✨ 特性
 
-## 快速开始
+- **交互式管理** — 添加/删除/切换代理，无需手写 JSON
+- **多代理管理** — 支持多个 VMess 代理，一键切换
+- **域名路由** — 指定域名走代理（google.com、github.com 等）
+- **预设规则** — `sb route preset` 一键加载 20 个常用被墙域名
+- **自动配置** — 自动生成 sing-box config.json，DNS/路由/TUN 全配置
+- **China 直连** — 内置 geoip-cn / geosite-cn 规则集，国内直连
+- **配置验证** — 应用前自动验证 JSON + sing-box check
+- **一键停用** — `sb disable` 完全关闭代理（停止服务 + 关闭自启）
+- **开机自启** — systemd 服务，重启自动恢复
+
+## 📖 命令参考
+
+### 代理管理
 
 ```bash
-# 1. 添加你的 VMess 代理 (只需填 ip, port, uuid)
-sb add
-
-# 2. 设置哪些网站走代理
-sb route preset          # 一键加载常用被墙域名 (20个)
-sb apply                  # 生效!
-
-# 3. 生效!
-sb apply
+sb add                    # 交互式添加 VMess 代理
+sb list                   # 列出所有代理
+sb use [name]             # 切换活动代理（不带参数交互选择）
+sb delete [name]          # 删除代理
+sb import                 # 从现有 sing-box 配置导入
 ```
 
----
-
-## 命令一览
-
-| 命令 | 说明 |
-|------|------|
-| `sb add` | 交互式添加 VMess 代理 (IP/端口/UUID) |
-| `sb list` | 列出所有代理，`●` 标记当前使用的 |
-| `sb use [name]` | 切换代理 (像 `nvm use`) |
-| `sb delete [name]` | 删除代理 |
-| `sb route preset` | 一键加载常用被墙域名 (Google, YouTube, GitHub 等) |
-| `sb route add <domain>` | 指定域名走代理 |
-| `sb route list` | 查看所有域名路由 |
-| `sb route delete <domain>` | 删除路由 |
-| `sb apply` | 生成配置 → 验证 → 备份 → 重启 |
-| `sb status` | 查看状态 + 连通性测试 |
-| `sb backup` | 备份当前配置 |
-| `sb import` | 从现有配置导入 |
-| `sb install` | 一键安装/修复 |
-
----
-
-## 使用场景
-
-### 场景 1: 加一个新代理
+### 服务控制
 
 ```bash
-$ sb add
-  添加 VMess 代理
-  ───────────────────────────
-  ? 代理名称 (如 jp-tokyo): jp-tokyo
-  ? 服务器地址 (IP 或域名): 1.2.3.4
-  ? 端口: 443
-  ? UUID: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-  ? 选择加密 [1-4] (默认 1): 1
-  ✓ 代理 'jp-tokyo' 已添加
-
-$ sb apply   # 生效
+sb apply                  # 生成配置并重启 sing-box
+sb start                  # 启动 sing-box
+sb stop                   # 停止 sing-box
+sb enable                 # 开启开机自启
+sb disable                # 关闭自启 + 停止 sing-box（完全停用代理）
+sb status                 # 查看状态
 ```
 
-### 场景 2: 在多个代理间切换
+### 路由规则
 
 ```bash
-$ sb list
-
-  ● 代理列表
-  ─────────────────────────────────────────────
-      名称           服务器              端口
-  ─────────────────────────────────────────────
-  ● [1] jp-tokyo       1.2.3.4            443
-    [2] us-west        5.6.7.8            8080
-    [3] hk-node        10.0.0.1           443
-
-  ● = 当前激活    运行 'sb use <名称>' 切换
-
-$ sb use us-west       # 切到美西
-$ sb apply             # 生效
+sb route list             # 查看路由规则
+sb route add google.com   # 指定域名走当前代理
+sb route add github.com my-vps  # 指定域名走特定代理
+sb route delete google.com      # 删除路由
+sb route preset           # 一键加载 20 个常用被墙域名
 ```
 
-### 场景 3: 不同站点走不同代理
+### 其他
 
 ```bash
-$ sb route preset                     # 一键加载常用域名
-$ sb route add github.com jp-tokyo    # GitHub 走日本
-$ sb route add google.com us-west     # Google 走美国
-$ sb route add zhihu.com              # 不加代理名=走当前代理
-$ sb route list
-  域名路由规则
-  ───────────────────────────────
-  github.com                  → jp-tokyo
-  google.com                  → us-west
-  zhihu.com                   → jp-tokyo
-
-$ sb apply
+sb backup                 # 备份所有配置
+sb install                # 一键安装 sing-box + sb 管理器
 ```
 
----
+## 🔧 典型工作流
 
-## 工作原理
+### 首次使用
+
+```bash
+sb install                # 安装 sing-box + sb
+sb add                    # 添加代理（输入 IP/端口/UUID）
+sb route preset           # 加载常用被墙域名
+sb apply                  # 生效！
+```
+
+### 切换代理
+
+```bash
+sb list                   # 查看所有代理
+sb use jp-tokyo           # 切换到日本节点
+sb apply                  # 生效
+```
+
+### 完全停用代理
+
+```bash
+sb disable                # 停止 sing-box + 关闭开机自启
+# 代理配置保留，随时可恢复：
+sb enable && sb start     # 恢复
+```
+
+### 删除代理后
+
+```bash
+sb delete old-proxy       # 删除代理
+# 如果删的是当前代理：
+#   - 有其他代理 → 自动切换
+#   - 无其他代理 → 自动停止 sing-box
+sb apply                  # 生效（或 sb disable 完全停用）
+```
+
+## 📂 数据目录
 
 ```
-sb add/use/route...
-    │
-    ▼
 ~/.sb/
-  ├── proxies/        # 每个代理一个 JSON 文件
-  │   ├── jp-tokyo.json
-  │   └── us-west.json
-  ├── current → proxies/jp-tokyo.json   # 当前激活的代理
-  ├── domains.conf    # 域名路由规则
-  └── backup/         # 自动备份
-         │
-         ▼
-  sb apply
-         │
-         ▼
-  生成 /etc/sing-box/config.json
-         │
-         ▼
-  验证 JSON → 备份旧配置 → 重启服务
+├── proxies/              # 代理配置 (每个一个 JSON)
+│   ├── jp-tokyo.json
+│   └── us-la.json
+├── current               # 当前活动代理 (符号链接)
+├── domains.conf          # 域名路由规则
+└── backup/               # 自动备份
 ```
 
----
+## ⚙️ 默认配置
 
-## 代理配置格式 (手动导入)
+| 项目 | 默认值 | 说明 |
+|------|--------|------|
+| 本地端口 | 127.0.0.1:2080 | HTTP/SOCKS5 混合 |
+| TUN 地址 | 172.19.0.1/30 | 透明代理 |
+| 远程 DNS | 8.8.8.8:53 | 通过代理 |
+| 直连 DNS | 223.5.5.5:53 | 直连 |
+| 中国规则 | geoip-cn + geosite-cn | 自动直连 |
 
-如果你想手动添加代理文件而非交互式输入:
+## 📄 License
 
-```json
-// ~/.sb/proxies/my-vps.json
-{
-  "type": "vmess",
-  "tag": "my-vps",
-  "server": "1.2.3.4",
-  "server_port": 443,
-  "uuid": "your-uuid-here",
-  "security": "auto",
-  "alter_id": 0
-}
-```
+MIT
 
-然后运行 `sb use my-vps && sb apply`
+## 相关仓库
 
----
-
-## 路由配置文件
-
-`~/.sb/domains.conf` 格式:
-
-```
-# 一行一个，格式: 域名 代理名
-github.com jp-tokyo
-google.com jp-tokyo
-twitter.com us-west
-```
-
-也可以直接编辑这个文件，然后 `sb apply`
-
----
-
-## 系统要求
-
-- Linux ARM64/x86_64
-- sing-box >= 1.8 (脚本会自动检测)
-- systemd (自动管理服务)
-- root 权限 (`sb apply` / `sb install`)
-
----
-
-## 许可证
-
-MIT License
+- **[vnc-deploy](https://gitee.com/banls/vnc-deploy)** — VNC 远程桌面 + 裸板优化
+- **[nethunterpro](https://gitee.com/banls/nethunterpro)** — WiFi 热点 + 无屏配网
