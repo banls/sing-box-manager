@@ -1353,9 +1353,9 @@ cmd_help() {
     echo
     echo -e "  ${DIM}示例:${NC}"
     echo -e "    sb add                    # 添加你的第一个代理"
-    echo -e "    sb route preset           # 一键加载常用被墙域名"
-    echo -e "    sb route add github.com   # github 走代理"
-    echo -e "    sb route add google.com   # google 走代理"
+    echo -e "    sb route preset           # 加载常用直连域名 (元宝/国内)"
+    echo -e "    sb route add gitee.com    # gitee 绕过代理直连"
+    echo -e "    sb route add baidu.com    # baidu 绕过代理直连"
     echo -e "    sb apply                  # 生效!"
     echo
 }
