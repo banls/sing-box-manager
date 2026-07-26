@@ -85,12 +85,13 @@ if [ ! -f /usr/lib/systemd/system/sing-box.service ]; then
 [Unit]
 Description=sing-box service
 Documentation=https://sing-box.sagernet.org
-After=network.target nss-lookup.target
+After=network-online.target nss-lookup.target
+Wants=network-online.target
 
 [Service]
 ExecStart=/usr/bin/sing-box -D /var/lib/sing-box -C /etc/sing-box run
 Restart=on-failure
-RestartSec=10
+RestartSec=5
 LimitNOFILE=65535
 
 [Install]

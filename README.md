@@ -27,6 +27,9 @@ cd sing-box-manager && bash install.sh
 - **配置验证** — 应用前自动验证 JSON + sing-box check
 - **一键停用** — `sb disable` 完全关闭代理（停止服务 + 关闭自启）
 - **开机自启** — systemd 服务，重启自动恢复
+- **TUN 自愈** — auto_route 规则监控 + 自动重建，开机不再丢路由
+- **诊断模式** — `sb doctor` 一键检查 TUN/路由/连通性
+- **strict_route** — 强制 TUN 路由优先级，防止被其他服务覆盖
 
 ## 📖 命令参考
 
@@ -48,6 +51,7 @@ sb start                  # 启动 sing-box
 sb stop                   # 停止 sing-box
 sb enable                 # 开启开机自启
 sb disable                # 关闭自启 + 停止 sing-box（完全停用代理）
+sb doctor                # 诊断模式（TUN/路由/连通性检查）
 sb status                 # 查看状态
 ```
 
@@ -135,3 +139,17 @@ MIT
 
 - **[vnc-deploy](https://gitee.com/banls/vnc-deploy)** — VNC 远程桌面 + 裸板优化
 - **[nethunterpro](https://gitee.com/banls/nethunterpro)** — WiFi 热点 + 无屏配网
+
+## 📋 更新日志
+
+### v1.1
+
+- 🔧 **修复 TUN auto_route 开机失效** — systemd 服务改为 `After=network-online.target`，确保网络就绪后再启动
+- 🛡️ **新增 `strict_route: true`** — 防止 TUN 路由规则被其他网络服务覆盖
+- 🩺 **新增 `sb doctor` 诊断命令** — 一键检查 8 项健康指标
+- 🔄 **新增 TUN 路由自愈** — `sb apply`/`sb start` 后自动检测路由规则，缺失则自动重试重建
+- ⚡ `RestartSec` 从 10s 缩短到 5s，加快故障恢复
+
+### v1.0
+
+- 🎉 初始版本

@@ -1,6 +1,6 @@
 #!/bin/bash
 #===============================================================================
-# sb — sing-box 代理管理器 v1.0
+# sb — sing-box 代理管理器 v1.1
 # 像 nvm 管理 Node 一样管理 sing-box 代理
 #
 # 用法:
@@ -61,7 +61,7 @@ require_root() {
 banner() {
     echo -e "${BOLD}${CYAN}"
     echo "  ╔═══════════════════════════════════════╗"
-    echo "  ║   sb — sing-box 代理管理器 v1.0      ║"
+    echo "  ║   sb — sing-box 代理管理器 v1.1      ║"
     echo "  ╚═══════════════════════════════════════╝"
     echo -e "${NC}"
 }
@@ -491,6 +491,7 @@ EOF
       "tag": "tun-in",
       "address": ["172.19.0.1/30"],
       "auto_route": true,
+      "strict_route": true,
       "stack": "system",
       "mtu": 9000
     }
@@ -624,6 +625,14 @@ cmd_apply() {
         sleep 1
         if systemctl is-active --quiet sing-box 2>/dev/null; then
             ok "sing-box 已重启 ✅"
+            sleep 2
+            if ! tun_health_check; then
+                tun_self_heal
+            fi
+            sleep 2
+            if ! tun_health_check; then
+                tun_self_heal
+            fi
         else
             err "sing-box 服务启动失败"
             systemctl status sing-box --no-pager -l 2>/dev/null | tail -5
@@ -652,6 +661,314 @@ cmd_apply() {
     echo -e "  ${DIM}测试: curl -x http://127.0.0.1:2080 https://www.google.com${NC}"
     echo
 }
+
+#===== TUN 路由健康检查 =====
+tun_health_check() {
+    # 检查 ip rule 是否包含 TUN 路由规则
+    if ip rule show 2>/dev/null | grep -q 'lookup 2022'; then
+        return 0
+    else
+        return 1
+    fi
+}
+
+#===== TUN 路由自愈 =====
+tun_self_heal() {
+    warn "TUN auto_route 规则缺失，尝试自愈..."
+
+    # 方法 1: 重启 sing-box 让它重新创建路由
+    info "重启 sing-box 以重建 TUN 路由..."
+    systemctl restart sing-box 2>/dev/null
+    sleep 3
+
+    if tun_health_check; then
+        ok "TUN 路由已自动恢复 ✅"
+        return 0
+    fi
+
+    # 方法 2: 确保网络接口就绪后重试
+    warn "首次自愈失败，等待网络就绪后重试..."
+    local retries=0
+    while [ $retries -lt 5 ]; do
+        retries=$((retries + 1))
+        info "重试 $retries/5..."
+        systemctl restart sing-box 2>/dev/null
+        sleep 3
+        if tun_health_check; then
+            ok "TUN 路由已恢复 (重试 $retries 次) ✅"
+            return 0
+        fi
+    done
+
+    err "TUN 路由自愈失败"
+    echo -e "  ${DIM}请手动检查:${NC}"
+    echo -e "    ${CYAN}ip rule show${NC}    — 查看路由规则"
+    echo -e "    ${CYAN}ip route show table 2022${NC}  — 查看 TUN 路由表"
+    echo -e "    ${CYAN}sb doctor${NC}      — 运行完整诊断"
+    return 1
+}
+
+#===== 诊断模式 =====
+cmd_doctor() {
+    banner
+    echo -e "  ${BOLD}诊断模式 🔍${NC}"
+    echo "  ───────────────────────────"
+    echo
+
+    local issues=0
+
+    # 1. 检查 sing-box 二进制
+    echo -ne "  ${DIM}[1/8]${NC} sing-box 二进制... "
+    if [ -x "$SINGBOX_BIN" ]; then
+        local ver=$("$SINGBOX_BIN" version 2>/dev/null | head -1)
+        echo -e "${GREEN}✓${NC} $ver"
+    else
+        echo -e "${RED}✗${NC} 未找到 $SINGBOX_BIN"
+        ((issues++))
+    fi
+
+    # 2. 检查配置文件
+    echo -ne "  ${DIM}[2/8]${NC} 配置文件... "
+    if [ -f "$SINGBOX_CONF" ]; then
+        if jq empty "$SINGBOX_CONF" 2>/dev/null; then
+            echo -e "${GREEN}✓${NC} JSON 有效"
+        else
+            echo -e "${RED}✗${NC} JSON 无效"
+            ((issues++))
+        fi
+    else
+        echo -e "${RED}✗${NC} $SINGBOX_CONF 不存在"
+        ((issues++))
+    fi
+
+    # 3. 检查 systemd 服务
+    echo -ne "  ${DIM}[3/8]${NC} systemd 服务... "
+    if systemctl is-enabled --quiet sing-box 2>/dev/null; then
+        echo -e "${GREEN}✓${NC} enabled"
+    elif systemctl is-active --quiet sing-box 2>/dev/null; then
+        echo -e "${YELLOW}⚠${NC} running but not enabled (开机不自启)"
+        ((issues++))
+    else
+        echo -e "${RED}✗${NC} 未运行且未自启"
+        ((issues++))
+    fi
+
+    # 4. 检查 systemd 依赖 (network-online.target)
+    echo -ne "  ${DIM}[4/8]${NC} 服务依赖 (network-online)... "
+    if grep -q 'network-online.target' /usr/lib/systemd/system/sing-box.service 2>/dev/null; then
+        echo -e "${GREEN}✓${NC} 正确等待网络就绪"
+    else
+        echo -e "${YELLOW}⚠${NC} 缺少 network-online.target (可能导致开机 TUN 失败)"
+        echo -e "         ${DIM}修复: sb apply 后会自动更新服务${NC}"
+        ((issues++))
+    fi
+
+    # 5. 检查 TUN 接口
+    echo -ne "  ${DIM}[5/8]${NC} TUN 接口 (tun0)... "
+    if ip addr show tun0 2>/dev/null | grep -q '172.19'; then
+        echo -e "${GREEN}✓${NC} 已就绪"
+    else
+        echo -e "${RED}✗${NC} tun0 不存在或无 IP"
+        ((issues++))
+    fi
+
+    # 6. 检查 ip rule (TUN auto_route)
+    echo -ne "  ${DIM}[6/8]${NC} TUN 路由规则 (ip rule)... "
+    if ip rule show 2>/dev/null | grep -q 'lookup 2022'; then
+        echo -e "${GREEN}✓${NC} auto_route 生效"
+    else
+        echo -e "${RED}✗${NC} 路由规则缺失 — TUN 代理未生效!"
+        echo -e "         ${DIM}修复: 运行 'sb apply' 重启服务${NC}"
+        ((issues++))
+    fi
+
+    # 7. 检查 strict_route
+    echo -ne "  ${DIM}[7/8]${NC} strict_route... "
+    if jq '.inbounds[] | select(.type=="tun") | .strict_route' "$SINGBOX_CONF" 2>/dev/null | grep -q true; then
+        echo -e "${GREEN}✓${NC} 已启用"
+    else
+        echo -e "${YELLOW}⚠${NC} 未启用 (建议开启以防路由被覆盖)"
+        ((issues++))
+    fi
+
+    # 8. 出口 IP 测试
+    echo -ne "  ${DIM}[8/8]${NC} 出口 IP 测试... "
+    local exit_ip
+    exit_ip=$(curl -sS --max-time 8 https://ipinfo.io/ip 2>/dev/null)
+    if [ -n "$exit_ip" ]; then
+        local exit_country
+        exit_country=$(curl -sS --max-time 8 https://ipinfo.io/country 2>/dev/null)
+        echo -e "${GREEN}✓${NC} $exit_ip ($exit_country)"
+    else
+        echo -e "${RED}✗${NC} 无法获取出口 IP"
+        ((issues++))
+    fi
+
+    echo
+    echo -e "  ${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    if [ $issues -eq 0 ]; then
+        echo -e "  ${GREEN}✅ 一切正常，无问题${NC}"
+    else
+        echo -e "  ${YELLOW}⚠ 发现 $issues 个问题${NC}"
+        echo -e "  ${DIM}建议先运行 'sb apply' 重新应用配置${NC}"
+    fi
+    echo
+}
+
+
+#===== TUN 路由健康检查 =====
+tun_health_check() {
+    # 检查 ip rule 是否包含 TUN 路由规则
+    if ip rule show 2>/dev/null | grep -q 'lookup 2022'; then
+        return 0
+    else
+        return 1
+    fi
+}
+
+#===== TUN 路由自愈 =====
+tun_self_heal() {
+    warn "TUN auto_route 规则缺失，尝试自愈..."
+
+    # 方法 1: 重启 sing-box 让它重新创建路由
+    info "重启 sing-box 以重建 TUN 路由..."
+    systemctl restart sing-box 2>/dev/null
+    sleep 3
+
+    if tun_health_check; then
+        ok "TUN 路由已自动恢复 ✅"
+        return 0
+    fi
+
+    # 方法 2: 确保网络接口就绪后重试
+    warn "首次自愈失败，等待网络就绪后重试..."
+    local retries=0
+    while [ $retries -lt 5 ]; do
+        retries=$((retries + 1))
+        info "重试 $retries/5..."
+        systemctl restart sing-box 2>/dev/null
+        sleep 3
+        if tun_health_check; then
+            ok "TUN 路由已恢复 (重试 $retries 次) ✅"
+            return 0
+        fi
+    done
+
+    err "TUN 路由自愈失败"
+    echo -e "  ${DIM}请手动检查:${NC}"
+    echo -e "    ${CYAN}ip rule show${NC}    — 查看路由规则"
+    echo -e "    ${CYAN}ip route show table 2022${NC}  — 查看 TUN 路由表"
+    echo -e "    ${CYAN}sb doctor${NC}      — 运行完整诊断"
+    return 1
+}
+
+#===== 诊断模式 =====
+cmd_doctor() {
+    banner
+    echo -e "  ${BOLD}诊断模式 🔍${NC}"
+    echo "  ───────────────────────────"
+    echo
+
+    local issues=0
+
+    # 1. 检查 sing-box 二进制
+    echo -ne "  ${DIM}[1/8]${NC} sing-box 二进制... "
+    if [ -x "$SINGBOX_BIN" ]; then
+        local ver=$("$SINGBOX_BIN" version 2>/dev/null | head -1)
+        echo -e "${GREEN}✓${NC} $ver"
+    else
+        echo -e "${RED}✗${NC} 未找到 $SINGBOX_BIN"
+        ((issues++))
+    fi
+
+    # 2. 检查配置文件
+    echo -ne "  ${DIM}[2/8]${NC} 配置文件... "
+    if [ -f "$SINGBOX_CONF" ]; then
+        if jq empty "$SINGBOX_CONF" 2>/dev/null; then
+            echo -e "${GREEN}✓${NC} JSON 有效"
+        else
+            echo -e "${RED}✗${NC} JSON 无效"
+            ((issues++))
+        fi
+    else
+        echo -e "${RED}✗${NC} $SINGBOX_CONF 不存在"
+        ((issues++))
+    fi
+
+    # 3. 检查 systemd 服务
+    echo -ne "  ${DIM}[3/8]${NC} systemd 服务... "
+    if systemctl is-enabled --quiet sing-box 2>/dev/null; then
+        echo -e "${GREEN}✓${NC} enabled"
+    elif systemctl is-active --quiet sing-box 2>/dev/null; then
+        echo -e "${YELLOW}⚠${NC} running but not enabled (开机不自启)"
+        ((issues++))
+    else
+        echo -e "${RED}✗${NC} 未运行且未自启"
+        ((issues++))
+    fi
+
+    # 4. 检查 systemd 依赖 (network-online.target)
+    echo -ne "  ${DIM}[4/8]${NC} 服务依赖 (network-online)... "
+    if grep -q 'network-online.target' /usr/lib/systemd/system/sing-box.service 2>/dev/null; then
+        echo -e "${GREEN}✓${NC} 正确等待网络就绪"
+    else
+        echo -e "${YELLOW}⚠${NC} 缺少 network-online.target (可能导致开机 TUN 失败)"
+        echo -e "         ${DIM}修复: sb apply 后会自动更新服务${NC}"
+        ((issues++))
+    fi
+
+    # 5. 检查 TUN 接口
+    echo -ne "  ${DIM}[5/8]${NC} TUN 接口 (tun0)... "
+    if ip addr show tun0 2>/dev/null | grep -q '172.19'; then
+        echo -e "${GREEN}✓${NC} 已就绪"
+    else
+        echo -e "${RED}✗${NC} tun0 不存在或无 IP"
+        ((issues++))
+    fi
+
+    # 6. 检查 ip rule (TUN auto_route)
+    echo -ne "  ${DIM}[6/8]${NC} TUN 路由规则 (ip rule)... "
+    if ip rule show 2>/dev/null | grep -q 'lookup 2022'; then
+        echo -e "${GREEN}✓${NC} auto_route 生效"
+    else
+        echo -e "${RED}✗${NC} 路由规则缺失 — TUN 代理未生效!"
+        echo -e "         ${DIM}修复: 运行 'sb apply' 重启服务${NC}"
+        ((issues++))
+    fi
+
+    # 7. 检查 strict_route
+    echo -ne "  ${DIM}[7/8]${NC} strict_route... "
+    if jq '.inbounds[] | select(.type=="tun") | .strict_route' "$SINGBOX_CONF" 2>/dev/null | grep -q true; then
+        echo -e "${GREEN}✓${NC} 已启用"
+    else
+        echo -e "${YELLOW}⚠${NC} 未启用 (建议开启以防路由被覆盖)"
+        ((issues++))
+    fi
+
+    # 8. 出口 IP 测试
+    echo -ne "  ${DIM}[8/8]${NC} 出口 IP 测试... "
+    local exit_ip
+    exit_ip=$(curl -sS --max-time 8 https://ipinfo.io/ip 2>/dev/null)
+    if [ -n "$exit_ip" ]; then
+        local exit_country
+        exit_country=$(curl -sS --max-time 8 https://ipinfo.io/country 2>/dev/null)
+        echo -e "${GREEN}✓${NC} $exit_ip ($exit_country)"
+    else
+        echo -e "${RED}✗${NC} 无法获取出口 IP"
+        ((issues++))
+    fi
+
+    echo
+    echo -e "  ${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    if [ $issues -eq 0 ]; then
+        echo -e "  ${GREEN}✅ 一切正常，无问题${NC}"
+    else
+        echo -e "  ${YELLOW}⚠ 发现 $issues 个问题${NC}"
+        echo -e "  ${DIM}建议先运行 'sb apply' 重新应用配置${NC}"
+    fi
+    echo
+}
+
 
 #===== 查看状态 =====
 cmd_status() {
@@ -855,12 +1172,13 @@ cmd_install() {
 [Unit]
 Description=sing-box service
 Documentation=https://sing-box.sagernet.org
-After=network.target nss-lookup.target
+After=network-online.target nss-lookup.target
+Wants=network-online.target
 
 [Service]
 ExecStart=/usr/bin/sing-box -D /var/lib/sing-box -C /etc/sing-box run
 Restart=on-failure
-RestartSec=10
+RestartSec=5
 LimitNOFILE=65535
 
 [Install]
@@ -922,6 +1240,14 @@ cmd_start() {
         sleep 1
         if systemctl is-active --quiet sing-box 2>/dev/null; then
             ok "sing-box 已启动 ✅"
+            sleep 2
+            if ! tun_health_check; then
+                tun_self_heal
+            fi
+            sleep 2
+            if ! tun_health_check; then
+                tun_self_heal
+            fi
         else
             err "sing-box 启动失败"
             systemctl status sing-box --no-pager -l 2>/dev/null | tail -5
@@ -991,6 +1317,8 @@ cmd_help() {
     printf "  ${GREEN}%-22s${NC} %s\n" "enable"     "开启 sing-box 开机自启"
     printf "  ${GREEN}%-22s${NC} %s\n" "disable"    "关闭自启 + 停止 sing-box (完全停用代理)"
     printf "  ${GREEN}%-22s${NC} %s\n" "status"     "查看当前状态"
+    printf "  ${GREEN}%-22s${NC} %s\n" "doctor"     "诊断模式 (检查 TUN/路由/连通性)"
+    printf "  ${GREEN}%-22s${NC} %s\n" "doctor"     "诊断模式 (检查 TUN/路由/连通性)"
     printf "  ${GREEN}%-22s${NC} %s\n" "import"     "从现有配置导入代理"
     printf "  ${GREEN}%-22s${NC} %s\n" "backup"     "备份当前所有配置"
     printf "  ${GREEN}%-22s${NC} %s\n" "install"    "一键安装 (首次使用)"
@@ -1023,6 +1351,8 @@ main() {
         route)     cmd_route "$@" ;;
         apply)     cmd_apply "$@" ;;
         status|st) cmd_status ;;
+        doctor)    cmd_doctor ;;
+        doctor)    cmd_doctor ;;
         backup)    cmd_backup ;;
         import)    cmd_import ;;
         install)   cmd_install "$@" ;;
