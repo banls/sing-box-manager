@@ -1,6 +1,6 @@
 #!/bin/bash
 #===============================================================================
-# sb — sing-box 代理管理器 v1.1
+# sb — sing-box 代理管理器 v1.2
 # 像 nvm 管理 Node 一样管理 sing-box 代理
 #
 # 用法:
@@ -61,7 +61,7 @@ require_root() {
 banner() {
     echo -e "${BOLD}${CYAN}"
     echo "  ╔═══════════════════════════════════════╗"
-    echo "  ║   sb — sing-box 代理管理器 v1.1      ║"
+    echo "  ║   sb — sing-box 代理管理器 v1.2      ║"
     echo "  ╚═══════════════════════════════════════╝"
     echo -e "${NC}"
 }
@@ -100,7 +100,7 @@ cmd_list() {
         [ "$name" = "$current" ] && marker="${GREEN}●${NC}"
         printf "  ${marker} ${GREEN}%-3s${NC} ${CYAN}%-16s${NC} %-22s ${BOLD}%s${NC}\n" \
             "[$i]" "$name" "$server" "$port"
-        ((i++))
+        ((i++)) || true
     done
     echo
     echo -e "  ${GREEN}●${NC} = 当前激活    ${DIM}运行 'sb use <名称>' 切换${NC}"
@@ -219,7 +219,7 @@ cmd_use() {
             [ "$p" = "$current" ] && marker="${GREEN}●${NC}"
             local server=$(grep -o '"server"[[:space:]]*:[[:space:]]*"[^"]*"' "$PROXY_DIR/$p.json" 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/')
             echo -e "  ${marker} ${GREEN}[$i]${NC} ${CYAN}$p${NC} ${DIM}→${NC} $server"
-            ((i++))
+            ((i++)) || true
         done
         echo
 
@@ -296,111 +296,123 @@ cmd_delete() {
     echo -e "  ${DIM}运行 'sb apply' 使更改生效${NC}"
 }
 
-#===== 路由管理 =====
+#===== 迁移旧格式 domains.conf (domain proxy → domain) =====
+migrate_route_file() {
+    if [ ! -s "$ROUTE_FILE" ]; then
+        return 0
+    fi
+
+    # 检测是否需要迁移: 第一行如果有两列就是旧格式
+    local first_line
+    first_line=$(head -1 "$ROUTE_FILE" 2>/dev/null)
+    if echo "$first_line" | awk '{print NF}' | grep -q '^2$' 2>/dev/null; then
+        warn "检测到旧版路由格式 (黑名单代理)，正在迁移到白名单直连格式..."
+        local backup_name="domains.conf.pre-migration.$(date +%s)"
+        cp "$ROUTE_FILE" "$BACKUP_DIR/$backup_name"
+        # 只保留域名列，去掉代理列
+        awk '{print $1}' "$ROUTE_FILE" > "$ROUTE_FILE.tmp"
+        mv "$ROUTE_FILE.tmp" "$ROUTE_FILE"
+        ok "迁移完成，旧格式已备份"
+    fi
+}
+
+#===== 路由管理 (白名单直连模式) =====
 cmd_route() {
     local action="${1:-list}"
     local target="${2:-}"
 
     case "$action" in
         add)
-            [ -z "$target" ] && ask "域名 (如 github.com):" && read -r target
+            [ -z "$target" ] && ask "域名 (如 baidu.com):" && read -r target
             [ -z "$target" ] && err "域名不能为空" && return 1
 
-            local proxy="${3:-}"
-            if [ -z "$proxy" ]; then
-                local cur=$(current_proxy)
-                [ -z "$cur" ] && err "没有活动代理，请先 'sb add' 和 'sb use'" && return 1
-                proxy="$cur"
-                info "默认使用当前代理: $proxy"
-            fi
-
             # 检查是否重复
-            if grep -q "^$target " "$ROUTE_FILE" 2>/dev/null; then
-                warn "域名 '$target' 已存在路由规则"
-                ask "覆盖? (y/N):"
-                read -r ov
-                [ "$ov" != "y" ] && [ "$ov" != "Y" ] && info "已取消" && return
-                sed -i "/^$target /d" "$ROUTE_FILE"
+            if grep -qx "$target" "$ROUTE_FILE" 2>/dev/null; then
+                warn "域名 '$target' 已在直连白名单中"
+                return
             fi
 
-            echo "$target $proxy" >> "$ROUTE_FILE"
-            ok "路由: ${CYAN}$target${NC} → ${GREEN}$proxy${NC}"
+            echo "$target" >> "$ROUTE_FILE"
+            ok "已添加直连白名单: ${CYAN}$target${NC} ${DIM}(绕过 TUN 直接访问)${NC}"
             echo -e "  ${DIM}运行 'sb apply' 使更改生效${NC}"
             ;;
 
         delete|rm)
             [ -z "$target" ] && ask "域名:" && read -r target
-            if grep -q "^$target " "$ROUTE_FILE" 2>/dev/null; then
-                sed -i "/^$target /d" "$ROUTE_FILE"
-                ok "路由 '$target' 已删除"
+            if grep -qx "$target" "$ROUTE_FILE" 2>/dev/null; then
+                sed -i "\\|^$target$|d" "$ROUTE_FILE"
+                ok "已从白名单删除: $target"
             else
-                err "路由 '$target' 不存在"
+                err "域名 '$target' 不在白名单中"
             fi
             ;;
 
         list|"")
             echo
-            echo -e "  ${BOLD}域名路由规则${NC}"
+            echo -e "  ${BOLD}直连白名单 (绕过 TUN 直接访问)${NC}"
             echo "  ───────────────────────────"
             if [ ! -s "$ROUTE_FILE" ]; then
-                echo -e "  ${DIM}暂无路由规则${NC}"
+                echo -e "  ${DIM}暂无白名单规则${NC}"
                 echo
-                echo -e "  ${DIM}用法:  sb route add github.com      # 通过当前代理访问${NC}"
-                echo -e "  ${DIM}       sb route add google.com my-vps # 通过指定代理访问${NC}"
-                echo -e "  ${DIM}       sb route delete github.com     # 删除路由${NC}"
+                echo -e "  ${DIM}TUN 全局代理已生效，默认所有流量走代理${NC}"
+                echo -e "  ${DIM}以下域名可通过白名单绕过代理直连:${NC}"
+                echo
+                echo -e "  ${GREEN}sb route add baidu.com${NC}     # 百度直连"
+                echo -e "  ${GREEN}sb route add bilibili.com${NC}  # B站直连"
+                echo -e "  ${GREEN}sb route delete baidu.com${NC}  # 移除直连"
+                echo -e "  ${GREEN}sb route preset${NC}            # 加载常用国内直连域名"
                 echo
                 return
             fi
-            printf "  ${DIM}%-30s → %s${NC}\n" "域名" "代理"
-            echo "  ───────────────────────────"
-            while IFS=' ' read -r domain prx rest; do
+            local count=0
+            while IFS= read -r domain; do
                 [ -z "$domain" ] && continue
-                local marker="  "
-                printf "  ${CYAN}%-30s${NC} → ${GREEN}%s${NC}\n" "$domain" "$prx"
+                printf "  ${GREEN}●${NC} ${CYAN}%-30s${NC} ${DIM}→ 直连${NC}\n" "$domain"
+                count=$((count + 1))
             done < "$ROUTE_FILE"
+            echo
+            echo -e "  ${DIM}共 $count 条直连规则${NC}"
             echo
             ;;
 
         preset)
-            # 一键加载常用被墙域名
-            local cur=$(current_proxy)
-            [ -z "$cur" ] && err "没有活动代理，请先 'sb add' 和 'sb use'" && return 1
-
+            # 常用国内域名直连白名单 (geoip-cn/geosite-cn 未覆盖的常见补充)
             local preset_domains=(
-                "google.com"
-                "youtube.com"
-                "twitter.com"
-                "x.com"
-                "facebook.com"
-                "instagram.com"
-                "github.com"
-                "discord.com"
-                "reddit.com"
-                "wikipedia.org"
-                "openai.com"
-                "chatgpt.com"
-                "anthropic.com"
-                "telegram.org"
-                "whatsapp.com"
-                "spotify.com"
-                "netflix.com"
-                "medium.com"
-                "docker.com"
-                "cloudflare.com"
+                "gitee.com"
+                "coding.net"
+                "csdn.net"
+                "jianshu.com"
+                "cnblogs.com"
+                "aliyun.com"
+                "aliyuncs.com"
+                "tencentcloudapi.com"
+                "tencentyun.com"
+                "myqcloud.com"
+                "huaweicloud.com"
+                "baidu.com"
+                "bilibili.com"
+                "douyin.com"
+                "feishu.cn"
+                "dingtalk.com"
+                "ntp.org"
+                "pool.ntp.org"
+                "armbian.com"
+                "npm.taobao.org"
             )
 
             echo
-            echo -e "  ${BOLD}正在加载预设域名路由...${NC}"
+            echo -e "  ${BOLD}正在加载常用直连白名单...${NC}"
+            echo -e "  ${DIM}(国内 CDN/云服务/开发站点，绕过代理加速)${NC}"
             echo "  ───────────────────────────"
             local added=0 skipped=0
             for domain in "${preset_domains[@]}"; do
-                if grep -q "^$domain " "$ROUTE_FILE" 2>/dev/null; then
-                    echo -e "  ${DIM}⏭  跳过 (已存在)${NC}  $domain"
-                    ((skipped++))
+                if grep -qx "$domain" "$ROUTE_FILE" 2>/dev/null; then
+                    echo -e "  ${DIM}● $domain (已存在，跳过)${NC}"
+                    ((skipped++)) || true
                 else
-                    echo "$domain $cur" >> "$ROUTE_FILE"
-                    echo -e "  ${GREEN}✓${NC}  $domain → ${CYAN}$cur${NC}"
-                    ((added++))
+                    echo "$domain" >> "$ROUTE_FILE"
+                    echo -e "  ${GREEN}+${NC} $domain ${DIM}→ 直连${NC}"
+                    ((added++)) || true
                 fi
             done
             echo "  ───────────────────────────"
@@ -410,7 +422,9 @@ cmd_route() {
             ;;
 
         *)
-            echo "用法: sb route [list|add|delete|preset] [domain] [proxy]"
+            echo "用法: sb route [list|add|delete|preset] [domain]"
+            echo
+            echo -e "  ${DIM}白名单模式: 添加的域名将绕过 TUN 代理直接访问${NC}"
             ;;
     esac
 }
@@ -429,20 +443,27 @@ generate_config() {
         proxy_outbounds+=$(cat "$f")
     done
 
-    # 构建 domain 路由规则 (每个域名一条)
-    local domain_rules=""
+    # 构建直连白名单域名数组 (合并为一条规则)
+    local direct_domains=""
     if [ -s "$ROUTE_FILE" ]; then
-        while IFS=' ' read -r domain prx rest; do
+        while IFS= read -r domain; do
             [ -z "$domain" ] && continue
-            [ -n "$domain_rules" ] && domain_rules+=","
-            domain_rules+=$(cat << EOF
-      {
-        "domain": ["$domain"],
-        "outbound": "$prx"
-      }
-EOF
-)
+            # 跳过注释行
+            [[ "$domain" =~ ^# ]] && continue
+            [ -n "$direct_domains" ] && direct_domains+=","
+            direct_domains+="\"$domain\""
         done < "$ROUTE_FILE"
+    fi
+
+    local bypass_rule=""
+    if [ -n "$direct_domains" ]; then
+        bypass_rule=$(cat << EOF2
+      {
+        "domain": [$direct_domains],
+        "outbound": "direct"
+      },
+EOF2
+)
     fi
 
     # 生成完整的 config.json
@@ -522,8 +543,7 @@ EOF
         "ip_is_private": true,
         "outbound": "direct"
       },
-      $domain_rules
-      ${domain_rules:+","}
+      $bypass_rule
       {
         "rule_set": "geoip-cn",
         "outbound": "direct"
@@ -589,6 +609,7 @@ cmd_apply() {
         echo -e "  ${DIM}或者运行 'sb disable' 完全停用代理${NC}"
         return 1
     fi
+    migrate_route_file
     info "当前代理: ${GREEN}$current${NC}"
 
     # 备份当前配置
@@ -724,7 +745,7 @@ cmd_doctor() {
         echo -e "${GREEN}✓${NC} $ver"
     else
         echo -e "${RED}✗${NC} 未找到 $SINGBOX_BIN"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 2. 检查配置文件
@@ -734,11 +755,11 @@ cmd_doctor() {
             echo -e "${GREEN}✓${NC} JSON 有效"
         else
             echo -e "${RED}✗${NC} JSON 无效"
-            ((issues++))
+            ((issues++)) || true
         fi
     else
         echo -e "${RED}✗${NC} $SINGBOX_CONF 不存在"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 3. 检查 systemd 服务
@@ -747,10 +768,10 @@ cmd_doctor() {
         echo -e "${GREEN}✓${NC} enabled"
     elif systemctl is-active --quiet sing-box 2>/dev/null; then
         echo -e "${YELLOW}⚠${NC} running but not enabled (开机不自启)"
-        ((issues++))
+        ((issues++)) || true
     else
         echo -e "${RED}✗${NC} 未运行且未自启"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 4. 检查 systemd 依赖 (network-online.target)
@@ -760,7 +781,7 @@ cmd_doctor() {
     else
         echo -e "${YELLOW}⚠${NC} 缺少 network-online.target (可能导致开机 TUN 失败)"
         echo -e "         ${DIM}修复: sb apply 后会自动更新服务${NC}"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 5. 检查 TUN 接口
@@ -769,7 +790,7 @@ cmd_doctor() {
         echo -e "${GREEN}✓${NC} 已就绪"
     else
         echo -e "${RED}✗${NC} tun0 不存在或无 IP"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 6. 检查 ip rule (TUN auto_route)
@@ -779,7 +800,7 @@ cmd_doctor() {
     else
         echo -e "${RED}✗${NC} 路由规则缺失 — TUN 代理未生效!"
         echo -e "         ${DIM}修复: 运行 'sb apply' 重启服务${NC}"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 7. 检查 strict_route
@@ -788,7 +809,7 @@ cmd_doctor() {
         echo -e "${GREEN}✓${NC} 已启用"
     else
         echo -e "${YELLOW}⚠${NC} 未启用 (建议开启以防路由被覆盖)"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 8. 出口 IP 测试
@@ -801,7 +822,7 @@ cmd_doctor() {
         echo -e "${GREEN}✓${NC} $exit_ip ($exit_country)"
     else
         echo -e "${RED}✗${NC} 无法获取出口 IP"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     echo
@@ -878,7 +899,7 @@ cmd_doctor() {
         echo -e "${GREEN}✓${NC} $ver"
     else
         echo -e "${RED}✗${NC} 未找到 $SINGBOX_BIN"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 2. 检查配置文件
@@ -888,11 +909,11 @@ cmd_doctor() {
             echo -e "${GREEN}✓${NC} JSON 有效"
         else
             echo -e "${RED}✗${NC} JSON 无效"
-            ((issues++))
+            ((issues++)) || true
         fi
     else
         echo -e "${RED}✗${NC} $SINGBOX_CONF 不存在"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 3. 检查 systemd 服务
@@ -901,10 +922,10 @@ cmd_doctor() {
         echo -e "${GREEN}✓${NC} enabled"
     elif systemctl is-active --quiet sing-box 2>/dev/null; then
         echo -e "${YELLOW}⚠${NC} running but not enabled (开机不自启)"
-        ((issues++))
+        ((issues++)) || true
     else
         echo -e "${RED}✗${NC} 未运行且未自启"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 4. 检查 systemd 依赖 (network-online.target)
@@ -914,7 +935,7 @@ cmd_doctor() {
     else
         echo -e "${YELLOW}⚠${NC} 缺少 network-online.target (可能导致开机 TUN 失败)"
         echo -e "         ${DIM}修复: sb apply 后会自动更新服务${NC}"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 5. 检查 TUN 接口
@@ -923,7 +944,7 @@ cmd_doctor() {
         echo -e "${GREEN}✓${NC} 已就绪"
     else
         echo -e "${RED}✗${NC} tun0 不存在或无 IP"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 6. 检查 ip rule (TUN auto_route)
@@ -933,7 +954,7 @@ cmd_doctor() {
     else
         echo -e "${RED}✗${NC} 路由规则缺失 — TUN 代理未生效!"
         echo -e "         ${DIM}修复: 运行 'sb apply' 重启服务${NC}"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 7. 检查 strict_route
@@ -942,7 +963,7 @@ cmd_doctor() {
         echo -e "${GREEN}✓${NC} 已启用"
     else
         echo -e "${YELLOW}⚠${NC} 未启用 (建议开启以防路由被覆盖)"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     # 8. 出口 IP 测试
@@ -955,7 +976,7 @@ cmd_doctor() {
         echo -e "${GREEN}✓${NC} $exit_ip ($exit_country)"
     else
         echo -e "${RED}✗${NC} 无法获取出口 IP"
-        ((issues++))
+        ((issues++)) || true
     fi
 
     echo
@@ -991,7 +1012,7 @@ cmd_status() {
     local proxy_count=$(ls "$PROXY_DIR"/*.json 2>/dev/null | wc -l)
     local route_count=$(grep -c . "$ROUTE_FILE" 2>/dev/null || echo 0)
     echo -e "  代理总数: ${BOLD}$proxy_count${NC}"
-    echo -e "  路由规则: ${BOLD}$route_count${NC}"
+    echo -e "  直连白名单: ${BOLD}$route_count${NC}"
     echo -e "  备份数量: ${BOLD}$(ls "$BACKUP_DIR"/*.json 2>/dev/null | wc -l)${NC}"
 
     echo
@@ -1076,23 +1097,29 @@ if count > 0 and not os.path.islink("$CURRENT_LINK"):
     os.symlink(os.path.join(proxy_dir, first), "$CURRENT_LINK")
     print(f"  默认激活: {first.replace('.json', '')}")
 
-# 导入路由
+# 导入直连白名单 (route rules 中 outbound=direct 的域名)
 route_file = "$ROUTE_FILE"
-routes = []
+direct_domains = []
 for rule in config.get("route", {}).get("rules", []):
     domains = rule.get("domain", [])
     outbound = rule.get("outbound", "")
-    if domains and outbound not in ("direct", "block", "dns-out"):
+    if domains and outbound == "direct":
         for d in domains:
-            routes.append(f"{d} {outbound}")
+            direct_domains.append(d)
 
-if routes:
-    with open(route_file, "a") as rf:
-        for r in routes:
-            # 去重
-            if r.split()[0] not in open(route_file).read():
-                rf.write(r + "\n")
-    print(f"  导入 {len(routes)} 条路由规则")
+if direct_domains:
+    existing = set()
+    try:
+        with open(route_file) as rf:
+            existing = {line.strip() for line in rf if line.strip()}
+    except FileNotFoundError:
+        pass
+    new_added = [d for d in direct_domains if d not in existing]
+    if new_added:
+        with open(route_file, "a") as rf:
+            for d in new_added:
+                rf.write(d + "\n")
+        print(f"  导入 {len(new_added)} 条直连白名单规则")
 PYEOF
 
     echo
@@ -1310,7 +1337,7 @@ cmd_help() {
     printf "  ${GREEN}%-22s${NC} %s\n" "list"       "列出所有代理"
     printf "  ${GREEN}%-22s${NC} %s\n" "use [name]" "切换活动代理 (不带参数交互选择)"
     printf "  ${GREEN}%-22s${NC} %s\n" "delete [name]" "删除代理"
-    printf "  ${GREEN}%-22s${NC} %s\n" "route"      "管理域名路由 (add/delete/list)"
+    printf "  ${GREEN}%-22s${NC} %s\n" "route"      "直连白名单 (add/delete/list/preset)"
     printf "  ${GREEN}%-22s${NC} %s\n" "apply"      "生成配置 & 重启 sing-box"
     printf "  ${GREEN}%-22s${NC} %s\n" "stop"       "停止 sing-box 服务"
     printf "  ${GREEN}%-22s${NC} %s\n" "start"      "启动 sing-box 服务"

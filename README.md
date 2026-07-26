@@ -23,7 +23,7 @@ cd sing-box-manager && bash install.sh
 - **域名路由** — 指定域名走代理（google.com、github.com 等）
 - **预设规则** — `sb route preset` 一键加载 20 个常用被墙域名
 - **自动配置** — 自动生成 sing-box config.json，DNS/路由/TUN 全配置
-- **China 直连** — 内置 geoip-cn / geosite-cn 规则集，国内直连
+- **China 直连** — 内置 geoip-cn / geosite-cn 规则集 + 自定义直连白名单
 - **配置验证** — 应用前自动验证 JSON + sing-box check
 - **一键停用** — `sb disable` 完全关闭代理（停止服务 + 关闭自启）
 - **开机自启** — systemd 服务，重启自动恢复
@@ -141,6 +141,14 @@ MIT
 - **[nethunterpro](https://gitee.com/banls/nethunterpro)** — WiFi 热点 + 无屏配网
 
 ## 📋 更新日志
+
+### v1.2
+
+- 🔄 **路由模式翻转: 黑名单代理 → 白名单直连** — TUN 全局代理下，`sb route` 语义改为"绕过代理直连"
+- 📝 **domains.conf 格式简化** — 从 `domain proxy` 变为纯 `domain`，自动迁移旧格式
+- 🇨🇳 **预设域名更新** — 从 20 个被墙域名 → 20 个常用国内直连域名 (Gitee/阿里云/B站等)
+- 🐛 **修复 `((i++))` + `set -e` 陷阱** — 修复 preset/doctor 中计数器为 0 时脚本意外退出
+- 📦 **import 导入逻辑同步更新** — 从旧配置导入 direct 出站的域名到白名单
 
 ### v1.1
 
