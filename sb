@@ -378,31 +378,28 @@ cmd_route() {
         preset)
             # 常用国内域名直连白名单 (geoip-cn/geosite-cn 未覆盖的常见补充)
             local preset_domains=(
+                # --- 腾讯元宝 channel ---
+                "yuanbao.tencent.com"
+                "bot.yuanbao.tencent.com"
+                "bot-wss.yuanbao.tencent.com"
+                # --- 腾讯云基础设施 ---
+                "myqcloud.com"
+                # --- 腾讯通用 ---
+                "tencent.com"
+                "cloud.tencent.com"
+                # --- 常用国内服务 ---
                 "gitee.com"
-                "coding.net"
-                "csdn.net"
-                "jianshu.com"
-                "cnblogs.com"
                 "aliyun.com"
                 "aliyuncs.com"
-                "tencentcloudapi.com"
-                "tencentyun.com"
                 "myqcloud.com"
-                "huaweicloud.com"
+                "tencentyun.com"
                 "baidu.com"
                 "bilibili.com"
-                "douyin.com"
-                "feishu.cn"
-                "dingtalk.com"
-                "ntp.org"
-                "pool.ntp.org"
-                "armbian.com"
-                "npm.taobao.org"
             )
 
             echo
-            echo -e "  ${BOLD}正在加载常用直连白名单...${NC}"
-            echo -e "  ${DIM}(国内 CDN/云服务/开发站点，绕过代理加速)${NC}"
+            echo -e "  ${BOLD}正在加载直连白名单预设...${NC}"
+            echo -e "  ${DIM}(腾讯元宝 + 常用国内服务，绕过代理直连)${NC}"
             echo "  ───────────────────────────"
             local added=0 skipped=0
             for domain in "${preset_domains[@]}"; do
@@ -459,7 +456,7 @@ generate_config() {
     if [ -n "$direct_domains" ]; then
         bypass_rule=$(cat << EOF2
       {
-        "domain": [$direct_domains],
+        "domain_suffix": [$direct_domains],
         "outbound": "direct"
       },
 EOF2
@@ -1101,7 +1098,7 @@ if count > 0 and not os.path.islink("$CURRENT_LINK"):
 route_file = "$ROUTE_FILE"
 direct_domains = []
 for rule in config.get("route", {}).get("rules", []):
-    domains = rule.get("domain", [])
+    domains = rule.get("domain_suffix", rule.get("domain", []))
     outbound = rule.get("outbound", "")
     if domains and outbound == "direct":
         for d in domains:

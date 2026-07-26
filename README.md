@@ -142,6 +142,13 @@ MIT
 
 ## 📋 更新日志
 
+### v1.2.1
+
+- 🎯 **preset 预设聚焦元宝 channel** — 分析 openclaw-plugin-yuanbao 源码，提取腾讯元宝必需域名
+- 🔄 **路由规则从 domain → domain_suffix** — 支持子域名覆盖，不用逐条添加
+- 📋 **预设域名更新**: yuanbao.tencent.com / bot.yuanbao.tencent.com / bot-wss.yuanbao.tencent.com / myqcloud.com 等 12 条
+- 🧹 **清除旧黑名单残留** — preset 不再包含 google/twitter 等被墙域名
+
 ### v1.2
 
 - 🔄 **路由模式翻转: 黑名单代理 → 白名单直连** — TUN 全局代理下，`sb route` 语义改为"绕过代理直连"
