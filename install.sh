@@ -1,8 +1,9 @@
 #!/bin/bash
 #===============================================================================
 # sb 一键安装脚本
-# 用法: curl -fsSL <raw-url> | sudo bash
-#       或: bash install.sh
+# 用法: curl -fsSL <raw-url> -o /tmp/install-sing-box-manager.sh
+#       sudo bash /tmp/install-sing-box-manager.sh
+#       或: sudo bash install.sh
 #===============================================================================
 set -euo pipefail
 
@@ -112,7 +113,7 @@ if [ -f "$SCRIPT_DIR/sb" ]; then
     cp "$SCRIPT_DIR/sb" /usr/bin/sb
 else
     # 从网络安装
-    curl -fsSL "https://gitee.com/banls/sing-box-manager/raw/main/sb" -o /usr/bin/sb 2>/dev/null || {
+    curl -fsSL "https://gitee.com/banls/sing-box-manager/raw/master/sb" -o /usr/bin/sb 2>/dev/null || {
         err "下载 sb 失败，请检查网络"
         exit 1
     }

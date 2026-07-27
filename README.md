@@ -6,7 +6,9 @@
 ## 🚀 一键安装
 
 ```bash
-curl -fsSL https://gitee.com/banls/sing-box-manager/raw/master/install.sh | bash
+curl -fsSL https://gitee.com/banls/sing-box-manager/raw/master/install.sh \
+  -o /tmp/install-sing-box-manager.sh \
+  && sudo bash /tmp/install-sing-box-manager.sh
 ```
 
 或克隆后安装：
