@@ -1,36 +1,40 @@
 # sb — sing-box 代理管理器
 
 > 像 nvm 管理 Node 一样管理 sing-box 代理
-> 专为无屏 ARM 设备设计（OnePlus 6 / Kali NetHunter Pro），适用于任何 Linux
+> 专为无屏 ARM 设备设计（OnePlus 6 / Kali NetHunter Pro），也支持 x86_64 Linux。
 
 ## 🚀 一键安装
 
-当前 [GitHub 仓库](https://github.com/banls/sing-box-manager) 为私有仓库。请先用有读取权限的 GitHub 账号配置 Git 凭据，然后执行以下命令。安装脚本会直接使用同目录的 `sb`。
+在使用 systemd 的 Debian、Ubuntu 或 Kali Linux（AMD64 / ARM64）上，复制下面一行即可安装。需要 `curl` 和 Bash，无需克隆仓库或登录 GitHub。**已是 root 用户时，去掉命令中的 `sudo`。**
 
 ```bash
-git clone --depth 1 https://github.com/banls/sing-box-manager.git && \
-  sudo bash sing-box-manager/install.sh
+(script=$(curl -fsSL https://raw.githubusercontent.com/banls/sing-box-manager/master/install.sh) && sudo bash -c "$script")
 ```
 
-如果已登录 GitHub CLI，也可以用 `gh` 克隆并安装。
+命令会先完整下载[安装脚本](./install.sh)，下载成功后才以 root 权限执行。脚本会安装 `sb`，保留已有的 sing-box，并在首次创建 systemd 服务时启用开机自启。
+
+安装完成后，运行 `sb help` 查看命令。首次配置可依次运行以下命令。
 
 ```bash
-gh repo clone banls/sing-box-manager -- --depth 1 && \
-  sudo bash sing-box-manager/install.sh
+sudo sb add      # 添加代理
+sudo sb use      # 选择代理
+sudo sb apply    # 应用配置并重启服务
 ```
 
-仅在仓库公开后，才可使用以下免登录安装命令。
+<details>
+<summary>手动安装与下载来源</summary>
+
+如需先检查脚本，可克隆仓库，在本地查看 `install.sh` 和 `sb` 后再安装。
 
 ```bash
-(
-  dir=$(mktemp -d) || exit 1
-  trap 'rm -rf -- "$dir"' EXIT
-  curl -fsSL https://raw.githubusercontent.com/banls/sing-box-manager/master/install.sh \
-    -o "$dir/install.sh" && sudo bash "$dir/install.sh"
-)
+git clone --depth 1 https://github.com/banls/sing-box-manager.git
+cd sing-box-manager
+sudo bash install.sh
 ```
 
-安装脚本优先下载 [SagerNet 官方发布包](https://github.com/SagerNet/sing-box/releases/tag/v1.13.12)，失败后尝试[本仓库的镜像](https://github.com/banls/sing-box-manager/releases/tag/v1.13.12)。访问私有镜像需要运行脚本的账号已通过 GitHub CLI 登录并有读取权限。ARM64 镜像中的可执行文件与官方同名包不同，如需使用官方构建，请先安装官方版本。
+未安装 sing-box 时，脚本优先下载 [SagerNet 官方发布包](https://github.com/SagerNet/sing-box/releases/tag/v1.13.12)，失败后尝试[本仓库的镜像](https://github.com/banls/sing-box-manager/releases/tag/v1.13.12)。ARM64 镜像中的可执行文件与官方同名包不同。如需使用官方构建，请先安装官方版本。
+
+</details>
 
 ## ✨ 特性
 
@@ -88,15 +92,6 @@ sb install                # 一键安装 sing-box + sb 管理器
 ```
 
 ## 🔧 典型工作流
-
-### 首次使用
-
-```bash
-sb install                # 安装 sing-box + sb
-sb add                    # 添加代理（输入 IP/端口/UUID）
-sb route preset           # 加载常用直连域名
-sb apply                  # 生效！
-```
 
 ### 切换代理
 
