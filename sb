@@ -18,7 +18,7 @@
 #   sb backup       备份当前配置
 #   sb install      一键初始化 (首次使用)
 #
-# 仓库: https://gitee.com/banls/sing-box-manager
+# 仓库: https://github.com/banls/sing-box-manager
 #===============================================================================
 
 set -euo pipefail
@@ -360,7 +360,7 @@ cmd_route() {
                 echo -e "  ${GREEN}sb route add baidu.com${NC}     # 百度直连"
                 echo -e "  ${GREEN}sb route add bilibili.com${NC}  # B站直连"
                 echo -e "  ${GREEN}sb route delete baidu.com${NC}  # 移除直连"
-                echo -e "  ${GREEN}sb route preset${NC}            # 加载常用国内直连域名"
+                echo -e "  ${GREEN}sb route preset${NC}            # 加载常用直连域名"
                 echo
                 return
             fi
@@ -376,7 +376,7 @@ cmd_route() {
             ;;
 
         preset)
-            # 常用国内域名直连白名单 (geoip-cn/geosite-cn 未覆盖的常见补充)
+            # 常用域名直连白名单 (geoip-cn/geosite-cn 未覆盖的常见补充)
             local preset_domains=(
                 # --- 腾讯元宝 channel ---
                 "yuanbao.tencent.com"
@@ -387,8 +387,8 @@ cmd_route() {
                 # --- 腾讯通用 ---
                 "tencent.com"
                 "cloud.tencent.com"
-                # --- 常用国内服务 ---
-                "gitee.com"
+                # --- 常用服务 ---
+                "github.com"
                 "aliyun.com"
                 "aliyuncs.com"
                 "myqcloud.com"
@@ -399,7 +399,7 @@ cmd_route() {
 
             echo
             echo -e "  ${BOLD}正在加载直连白名单预设...${NC}"
-            echo -e "  ${DIM}(腾讯元宝 + 常用国内服务，绕过代理直连)${NC}"
+            echo -e "  ${DIM}(腾讯元宝、GitHub 等常用服务，绕过代理直连)${NC}"
             echo "  ───────────────────────────"
             local added=0 skipped=0
             for domain in "${preset_domains[@]}"; do
@@ -1143,17 +1143,25 @@ cmd_install() {
         esac
 
         local sing_ver="1.13.12"
-        local gitee_url="https://gitee.com/banls/sing-box-manager/releases/download/v${sing_ver}/sing-box-${sing_ver}-linux-${arch}.tar.gz"
-        local gh_url="https://github.com/SagerNet/sing-box/releases/download/v${sing_ver}/sing-box-${sing_ver}-linux-${arch}.tar.gz"
+        local asset="sing-box-${sing_ver}-linux-${arch}.tar.gz"
+        local mirror_url="https://github.com/banls/sing-box-manager/releases/download/v${sing_ver}/${asset}"
+        local upstream_url="https://github.com/SagerNet/sing-box/releases/download/v${sing_ver}/${asset}"
 
         info "下载 sing-box v${sing_ver} (${arch})..."
-        cd /tmp
+
+        fetch_package() {
+            if [[ "$1" == "$mirror_url" ]] && command -v gh &>/dev/null; then
+                gh release download "v$sing_ver" --repo github.com/banls/sing-box-manager \
+                    --pattern "$asset" --output - > sing-box.tar.gz && return 0
+            fi
+            curl -fsSL --max-time "$2" --retry 2 -o sing-box.tar.gz "$1"
+        }
 
         download_sb() {
             local url="$1" label="$2" timeout="$3"
             rm -f sing-box.tar.gz
             info "从 ${label} 下载..."
-            if curl -L --max-time "${timeout}" --retry 2 -o sing-box.tar.gz "$url" 2>/dev/null \
+            if fetch_package "$url" "$timeout" \
                 && [ -s sing-box.tar.gz ] \
                 && gzip -t sing-box.tar.gz 2>/dev/null; then
                 ok "${label} 下载成功"
@@ -1163,22 +1171,21 @@ cmd_install() {
             return 1
         }
 
-        if download_sb "$gitee_url" "Gitee 镜像" 120; then
-            :
-        elif download_sb "$gh_url" "GitHub" 180; then
-            :
-        else
-            err "下载失败，请手动安装 sing-box"
-            err "  Gitee:  $gitee_url"
-            err "  GitHub: $gh_url"
-            return 1
-        fi
-        if [ -f sing-box.tar.gz ]; then
+        (
+            work_dir="$(mktemp -d)"
+            trap 'rm -rf -- "$work_dir"' EXIT
+            cd "$work_dir"
+            if ! download_sb "$upstream_url" "GitHub 官方发布" 180 \
+                && ! download_sb "$mirror_url" "GitHub 仓库镜像" 120; then
+                err "下载失败，请手动安装 sing-box"
+                err "  官方发布  $upstream_url"
+                err "  仓库镜像  $mirror_url"
+                exit 1
+            fi
             tar xzf sing-box.tar.gz
             cp sing-box-*/sing-box /usr/bin/
-            rm -rf sing-box.tar.gz sing-box-*
             ok "sing-box 已安装: $(sing-box version | head -1)"
-        fi
+        )
     else
         ok "sing-box 已安装: $(sing-box version 2>/dev/null | head -1)"
     fi
@@ -1227,7 +1234,7 @@ UNIT
     echo
     echo -e "  快速开始:"
     echo -e "    ${GREEN}sb add${NC}         添加 VMess 代理"
-    echo -e "    ${GREEN}sb route add github.com${NC}  设置域名走代理"
+    echo -e "    ${GREEN}sb route add github.com${NC}  设置 GitHub 直连"
     echo -e "    ${GREEN}sb apply${NC}       应用配置并重启"
     echo
 }
@@ -1353,8 +1360,8 @@ cmd_help() {
     echo
     echo -e "  ${DIM}示例:${NC}"
     echo -e "    sb add                    # 添加你的第一个代理"
-    echo -e "    sb route preset           # 加载常用直连域名 (元宝/国内)"
-    echo -e "    sb route add gitee.com    # gitee 绕过代理直连"
+    echo -e "    sb route preset           # 加载常用直连域名 (元宝/GitHub 等)"
+    echo -e "    sb route add github.com   # GitHub 绕过代理直连"
     echo -e "    sb route add baidu.com    # baidu 绕过代理直连"
     echo -e "    sb apply                  # 生效!"
     echo

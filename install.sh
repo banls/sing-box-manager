@@ -1,9 +1,8 @@
 #!/bin/bash
 #===============================================================================
 # sb 一键安装脚本
-# 用法: curl -fsSL <raw-url> -o /tmp/install-sing-box-manager.sh
-#       sudo bash /tmp/install-sing-box-manager.sh
-#       或: sudo bash install.sh
+# 用法: git clone --depth 1 https://github.com/banls/sing-box-manager.git
+#       sudo bash sing-box-manager/install.sh
 #===============================================================================
 set -euo pipefail
 
@@ -21,6 +20,9 @@ echo "  ╚═══════════════════════
 echo -e "${NC}"
 
 [ "${EUID:-$(id -u)}" -eq 0 ] || { err "需要 root 权限"; exit 1; }
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf -- "$WORK_DIR"' EXIT
 
 # 检测架构
 UNAME_M=$(uname -m)
@@ -41,14 +43,23 @@ fi
 # 安装 sing-box
 if ! command -v sing-box &>/dev/null; then
     SING_VER="1.13.12"
-    GITEE_URL="https://gitee.com/banls/sing-box-manager/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
-    GH_URL="https://github.com/SagerNet/sing-box/releases/download/v${SING_VER}/sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
+    ASSET="sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
+    MIRROR_URL="https://github.com/banls/sing-box-manager/releases/download/v${SING_VER}/${ASSET}"
+    UPSTREAM_URL="https://github.com/SagerNet/sing-box/releases/download/v${SING_VER}/${ASSET}"
+
+    fetch_package() {
+        if [[ "$1" == "$MIRROR_URL" ]] && command -v gh &>/dev/null; then
+            gh release download "v$SING_VER" --repo github.com/banls/sing-box-manager \
+                --pattern "$ASSET" --output - > sing-box.tar.gz && return 0
+        fi
+        curl -fsSL --max-time "$2" --retry 2 -o sing-box.tar.gz "$1"
+    }
 
     download_singbox() {
         local url="$1" label="$2" timeout="$3"
         rm -f sing-box.tar.gz
         info "从 ${label} 下载..."
-        if curl -L --max-time "${timeout}" --retry 2 -o sing-box.tar.gz "$url" 2>/dev/null \
+        if fetch_package "$url" "$timeout" \
             && [ -s sing-box.tar.gz ] \
             && gzip -t sing-box.tar.gz 2>/dev/null; then
             ok "${label} 下载成功"
@@ -59,21 +70,17 @@ if ! command -v sing-box &>/dev/null; then
     }
 
     info "下载 sing-box v${SING_VER} (${ARCH})..."
-    cd /tmp
-    if download_singbox "$GITEE_URL" "Gitee 镜像" 120; then
-        :
-    elif download_singbox "$GH_URL" "GitHub" 180; then
-        :
-    else
+    cd "$WORK_DIR"
+    if ! download_singbox "$UPSTREAM_URL" "GitHub 官方发布" 180 \
+        && ! download_singbox "$MIRROR_URL" "GitHub 仓库镜像" 120; then
         err "下载失败，请手动下载:"
-        err "  Gitee:  $GITEE_URL"
-        err "  GitHub: $GH_URL"
+        err "  官方发布  $UPSTREAM_URL"
+        err "  仓库镜像  $MIRROR_URL"
         exit 1
     fi
     tar xzf sing-box.tar.gz
     cp sing-box-*/sing-box /usr/bin/
     chmod +x /usr/bin/sing-box
-    rm -rf sing-box.tar.gz sing-box-*
     ok "sing-box 已安装: $(sing-box version 2>/dev/null | head -1)"
 else
     ok "sing-box 已安装: $(sing-box version 2>/dev/null | head -1)"
@@ -108,15 +115,21 @@ fi
 
 # 安装 sb 管理器
 info "安装 sb 管理器..."
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$SCRIPT_DIR/sb" ]; then
     cp "$SCRIPT_DIR/sb" /usr/bin/sb
 else
-    # 从网络安装
-    curl -fsSL "https://gitee.com/banls/sing-box-manager/raw/master/sb" -o /usr/bin/sb 2>/dev/null || {
-        err "下载 sb 失败，请检查网络"
-        exit 1
+    fetch_manager() {
+        if command -v gh &>/dev/null; then
+            gh api --hostname github.com -H 'Accept: application/vnd.github.raw+json' \
+                'repos/banls/sing-box-manager/contents/sb?ref=master' > "$WORK_DIR/sb" && return 0
+        fi
+        curl -fsSL "https://raw.githubusercontent.com/banls/sing-box-manager/master/sb" -o "$WORK_DIR/sb"
     }
+    if ! fetch_manager || [ ! -s "$WORK_DIR/sb" ]; then
+        err "下载 sb 失败。私有仓库请先用有权限的账号克隆，再运行 sudo bash sing-box-manager/install.sh"
+        exit 1
+    fi
+    cp "$WORK_DIR/sb" /usr/bin/sb
 fi
 chmod +x /usr/bin/sb
 ok "sb 已安装到 /usr/bin/sb"
@@ -139,7 +152,7 @@ echo
 echo "  快速开始:"
 echo "    sb add                # 添加 VMess 代理"
 echo "    sb use <名称>          # 切换到该代理"
-echo "    sb route preset         # 一键加载常用被墙域名"
+echo "    sb route preset         # 加载常用直连域名"
 echo "    sb apply              # 应用配置"
 echo
 echo "  常用命令:"
