@@ -5,25 +5,39 @@
 
 ## 🚀 一键安装
 
-```bash
-curl -fsSL https://gitee.com/banls/sing-box-manager/raw/master/install.sh \
-  -o /tmp/install-sing-box-manager.sh \
-  && sudo bash /tmp/install-sing-box-manager.sh
-```
-
-或克隆后安装：
+当前 [GitHub 仓库](https://github.com/banls/sing-box-manager) 为私有仓库。请先用有读取权限的 GitHub 账号配置 Git 凭据，然后执行以下命令。安装脚本会直接使用同目录的 `sb`。
 
 ```bash
-git clone https://gitee.com/banls/sing-box-manager.git
-cd sing-box-manager && bash install.sh
+git clone --depth 1 https://github.com/banls/sing-box-manager.git && \
+  sudo bash sing-box-manager/install.sh
 ```
+
+如果已登录 GitHub CLI，也可以用 `gh` 克隆并安装。
+
+```bash
+gh repo clone banls/sing-box-manager -- --depth 1 && \
+  sudo bash sing-box-manager/install.sh
+```
+
+仅在仓库公开后，才可使用以下免登录安装命令。
+
+```bash
+(
+  dir=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$dir"' EXIT
+  curl -fsSL https://raw.githubusercontent.com/banls/sing-box-manager/master/install.sh \
+    -o "$dir/install.sh" && sudo bash "$dir/install.sh"
+)
+```
+
+安装脚本优先下载 [SagerNet 官方发布包](https://github.com/SagerNet/sing-box/releases/tag/v1.13.12)，失败后尝试[本仓库的镜像](https://github.com/banls/sing-box-manager/releases/tag/v1.13.12)。访问私有镜像需要运行脚本的账号已通过 GitHub CLI 登录并有读取权限。ARM64 镜像中的可执行文件与官方同名包不同，如需使用官方构建，请先安装官方版本。
 
 ## ✨ 特性
 
 - **交互式管理** — 添加/删除/切换代理，无需手写 JSON
 - **多代理管理** — 支持多个 VMess 代理，一键切换
-- **域名路由** — 指定域名走代理（google.com、github.com 等）
-- **预设规则** — `sb route preset` 一键加载 20 个常用被墙域名
+- **域名路由** — 指定域名绕过代理直连
+- **预设规则** — `sb route preset` 将腾讯元宝、GitHub 等域名加入直连白名单
 - **自动配置** — 自动生成 sing-box config.json，DNS/路由/TUN 全配置
 - **China 直连** — 内置 geoip-cn / geosite-cn 规则集 + 自定义直连白名单
 - **配置验证** — 应用前自动验证 JSON + sing-box check
@@ -61,10 +75,9 @@ sb status                 # 查看状态
 
 ```bash
 sb route list             # 查看路由规则
-sb route add google.com   # 指定域名走当前代理
-sb route add github.com my-vps  # 指定域名走特定代理
-sb route delete google.com      # 删除路由
-sb route preset           # 一键加载 20 个常用被墙域名
+sb route add github.com   # 将 GitHub 加入直连白名单
+sb route delete github.com  # 移除 GitHub 直连规则
+sb route preset           # 加载常用直连域名
 ```
 
 ### 其他
@@ -81,7 +94,7 @@ sb install                # 一键安装 sing-box + sb 管理器
 ```bash
 sb install                # 安装 sing-box + sb
 sb add                    # 添加代理（输入 IP/端口/UUID）
-sb route preset           # 加载常用被墙域名
+sb route preset           # 加载常用直连域名
 sb apply                  # 生效！
 ```
 
@@ -139,8 +152,10 @@ MIT
 
 ## 相关仓库
 
-- **[vnc-deploy](https://gitee.com/banls/vnc-deploy)** — VNC 远程桌面 + 裸板优化
-- **[nethunterpro](https://gitee.com/banls/nethunterpro)** — WiFi 热点 + 无屏配网
+以下是同名项目的预留地址，目前在 GitHub 上无法访问。
+
+- **vnc-deploy** — VNC 远程桌面 + 裸板优化，`https://github.com/banls/vnc-deploy`
+- **nethunterpro** — WiFi 热点 + 无屏配网，`https://github.com/banls/nethunterpro`
 
 ## 📋 更新日志
 
@@ -155,7 +170,7 @@ MIT
 
 - 🔄 **路由模式翻转: 黑名单代理 → 白名单直连** — TUN 全局代理下，`sb route` 语义改为"绕过代理直连"
 - 📝 **domains.conf 格式简化** — 从 `domain proxy` 变为纯 `domain`，自动迁移旧格式
-- 🇨🇳 **预设域名更新** — 从 20 个被墙域名 → 20 个常用国内直连域名 (Gitee/阿里云/B站等)
+- 🇨🇳 **预设域名更新** — 从 20 个被墙域名 → 20 个常用国内直连域名（阿里云、B 站等）
 - 🐛 **修复 `((i++))` + `set -e` 陷阱** — 修复 preset/doctor 中计数器为 0 时脚本意外退出
 - 📦 **import 导入逻辑同步更新** — 从旧配置导入 direct 出站的域名到白名单
 
