@@ -1,8 +1,8 @@
 #!/bin/bash
 #===============================================================================
 # sb 一键安装脚本
-# 用法: git clone --depth 1 https://github.com/banls/sing-box-manager.git
-#       sudo bash sing-box-manager/install.sh
+# 在线安装  (script=$(curl -fsSL https://raw.githubusercontent.com/banls/sing-box-manager/master/install.sh) && sudo bash -c "$script")
+# 本地安装  sudo bash install.sh
 #===============================================================================
 set -euo pipefail
 
@@ -20,7 +20,11 @@ echo "  ╚═══════════════════════
 echo -e "${NC}"
 
 [ "${EUID:-$(id -u)}" -eq 0 ] || { err "需要 root 权限"; exit 1; }
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# 通过 bash -c 在线安装时，不能把当前目录中的同名文件当作仓库文件。
+SCRIPT_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
+    SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+fi
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$WORK_DIR"' EXIT
 
@@ -47,19 +51,11 @@ if ! command -v sing-box &>/dev/null; then
     MIRROR_URL="https://github.com/banls/sing-box-manager/releases/download/v${SING_VER}/${ASSET}"
     UPSTREAM_URL="https://github.com/SagerNet/sing-box/releases/download/v${SING_VER}/${ASSET}"
 
-    fetch_package() {
-        if [[ "$1" == "$MIRROR_URL" ]] && command -v gh &>/dev/null; then
-            gh release download "v$SING_VER" --repo github.com/banls/sing-box-manager \
-                --pattern "$ASSET" --output - > sing-box.tar.gz && return 0
-        fi
-        curl -fsSL --max-time "$2" --retry 2 -o sing-box.tar.gz "$1"
-    }
-
     download_singbox() {
         local url="$1" label="$2" timeout="$3"
         rm -f sing-box.tar.gz
         info "从 ${label} 下载..."
-        if fetch_package "$url" "$timeout" \
+        if curl -fsSL --max-time "$timeout" --retry 2 -o sing-box.tar.gz "$url" \
             && [ -s sing-box.tar.gz ] \
             && gzip -t sing-box.tar.gz 2>/dev/null; then
             ok "${label} 下载成功"
@@ -115,18 +111,12 @@ fi
 
 # 安装 sb 管理器
 info "安装 sb 管理器..."
-if [ -f "$SCRIPT_DIR/sb" ]; then
+if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/sb" ]]; then
     cp "$SCRIPT_DIR/sb" /usr/bin/sb
 else
-    fetch_manager() {
-        if command -v gh &>/dev/null; then
-            gh api --hostname github.com -H 'Accept: application/vnd.github.raw+json' \
-                'repos/banls/sing-box-manager/contents/sb?ref=master' > "$WORK_DIR/sb" && return 0
-        fi
-        curl -fsSL "https://raw.githubusercontent.com/banls/sing-box-manager/master/sb" -o "$WORK_DIR/sb"
-    }
-    if ! fetch_manager || [ ! -s "$WORK_DIR/sb" ]; then
-        err "下载 sb 失败。私有仓库请先用有权限的账号克隆，再运行 sudo bash sing-box-manager/install.sh"
+    if ! curl -fsSL --retry 2 --max-time 60 "https://raw.githubusercontent.com/banls/sing-box-manager/master/sb" -o "$WORK_DIR/sb" \
+        || ! grep -Fxq '#!/bin/bash' "$WORK_DIR/sb" || ! bash -n "$WORK_DIR/sb"; then
+        err "无法从 GitHub 下载有效的 sb 脚本，请检查网络或克隆仓库后本地安装"
         exit 1
     fi
     cp "$WORK_DIR/sb" /usr/bin/sb
