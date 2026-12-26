@@ -1,17 +1,19 @@
 # sb — sing-box 代理管理器
 
 > 像 nvm 管理 Node 一样管理 sing-box 代理
-> 专为无屏 ARM 设备设计（OnePlus 6 / Kali NetHunter Pro），也支持 x86_64 Linux。
+> 面向无屏设备，也适用于 ARM 和 x86 架构的 Linux 主机。
 
 ## 🚀 一键安装
 
-在使用 systemd 的 Debian、Ubuntu 或 Kali Linux（AMD64 / ARM64）上，复制下面一行即可安装。需要 `curl` 和 Bash，无需克隆仓库或登录 GitHub。**已是 root 用户时，去掉命令中的 `sudo`。**
+在使用 systemd 的 Debian、Ubuntu 或 Kali Linux 上，复制下面一行即可安装。需要 `curl`、Bash、`sha256sum` 和 `tar`，无需克隆仓库或登录 GitHub。**已是 root 用户时，去掉命令中的 `sudo`。**
 
 ```bash
 (script=$(curl -fsSL https://raw.githubusercontent.com/banls/sing-box-manager/master/install.sh) && sudo bash -c "$script")
 ```
 
 命令会先完整下载[安装脚本](./install.sh)，下载成功后才以 root 权限执行。脚本会安装 `sb`，保留已有的 sing-box，并在首次创建 systemd 服务时启用开机自启。
+
+首次安装会从[本仓库的 v1.14.11 发行版](https://github.com/banls/sing-box-manager/releases/tag/v1.14.11)下载对应的 Linux 内核包。支持 ARMv5、ARMv6、ARMv7、ARM64、x86（386）和 x86_64（AMD64）。`install.sh` 和 `sb install` 都会先核对内置的 SHA-256，下载或校验失败时停止安装。
 
 安装完成后，运行 `sb help` 查看命令。以下示例均使用同一账号管理节点，root 用户可省略 `sudo`。
 
@@ -60,7 +62,15 @@ cd sing-box-manager
 sudo bash install.sh
 ```
 
-未安装 sing-box 时，脚本优先下载 [SagerNet 官方发布包](https://github.com/SagerNet/sing-box/releases/tag/v1.13.12)，失败后尝试[本仓库的镜像](https://github.com/banls/sing-box-manager/releases/tag/v1.13.12)。ARM64 镜像中的可执行文件与官方同名包不同。如需使用官方构建，请先安装官方版本。
+两个版本各备份了 15 个 Linux 压缩包。脚本自动选择标准包。需要 glibc、musl 或 386 softfloat 构建时，可在 [v1.14.11](https://github.com/banls/sing-box-manager/releases/tag/v1.14.11) 或 [v1.13.12](https://github.com/banls/sing-box-manager/releases/tag/v1.13.12) 中手动选择。每个发行版都附带 `SHA256SUMS`。
+
+如果机器尚未安装 sing-box，想使用旧版本，可在克隆的仓库中运行以下命令。它不会替换已安装的版本。
+
+```bash
+sudo env SB_SING_BOX_VERSION=1.13.12 bash install.sh
+```
+
+旧版 ARM64 的历史附件带有 `legacy` 后缀，不参与自动安装。两个安装入口只使用与上游校验值一致的标准包。默认的中国 IP 和域名规则从[本仓库的规则快照](./rules/)加载。
 
 </details>
 

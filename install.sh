@@ -28,14 +28,57 @@ fi
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$WORK_DIR"' EXIT
 
-# 检测架构
-UNAME_M=$(uname -m)
-case "$UNAME_M" in
-    aarch64|arm64) ARCH="arm64" ;;
-    x86_64|amd64)  ARCH="amd64" ;;
-    *) err "不支持的架构: $UNAME_M"; exit 1 ;;
-esac
-info "检测到架构: $UNAME_M → $ARCH"
+# 两个入口均可独立运行。更新版本时同步此段，测试会检查两份实现是否一致。
+# BEGIN SING_BOX_DOWNLOAD
+download_sing_box() (
+    local version="${SB_SING_BOX_VERSION:-1.14.11}" machine arch expected work_dir package url
+    machine=$(uname -m) || exit 1
+    case "$machine" in
+        x86_64|amd64|x64)    arch=amd64 ;;
+        i[3-6]86|386|x86)    arch=386 ;;
+        aarch64|arm64)       arch=arm64 ;;
+        armv7l|armv8l|armv7) arch=armv7 ;;
+        armv6l|armv6)        arch=armv6 ;;
+        armv5l|armv5tel|armv5tejl|armv5) arch=armv5 ;;
+        *) err "不支持的处理器架构 $machine"; exit 1 ;;
+    esac
+
+    # 固定上游发布时的 SHA-256，只接受已备份并校验过的版本。
+    case "$version/$arch" in
+        1.14.11/386)      expected=fd8cd6b78cfd2b6cfd6a126da609adda03a7ced5de812e98b026abdaf4f04a8b ;;
+        1.14.11/amd64)    expected=4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec ;;
+        1.14.11/arm64)    expected=ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182 ;;
+        1.14.11/armv5)    expected=413366d9cfb471265751401edfc4928a97d46d17e90976bf1731a8db39bf4c7d ;;
+        1.14.11/armv6)    expected=dca5b7cf3e2f74b0962655ea9eb5009272aaa339562d46ef333d85bb17333102 ;;
+        1.14.11/armv7)    expected=a5ab2c914082f3f3c20fbb3608ffcc7fc13ca134889a0925dd46e0b64216e137 ;;
+        1.13.12/386)      expected=a89e392080d592ffcf9475b2fe7002ea4ac365435497ab8aab46c460b2ed7bd0 ;;
+        1.13.12/amd64)    expected=1540533adb3df24f5ad5f14b5c7ca3dbc2401b10a1c1eb278fcadcada47ec6c4 ;;
+        1.13.12/arm64)    expected=1ffa3b48ad6fa98f9fd810482e39bdd5b6157782ef11ce37d67bdcfd9338547a ;;
+        1.13.12/armv5)    expected=218c58eb9e0c48ecfa22ab603ce3179b6dee0bb42ad89d243d370b2382e63171 ;;
+        1.13.12/armv6)    expected=ef5350e4238f11953d8d68dcb4f49ca3b4ce9f49d6fce4626dd12c7999844850 ;;
+        1.13.12/armv7)    expected=d504e66610e1162860645ec3e3cfb3b4f7fe52127f279699d5101487a185816e ;;
+        *) err "未收录该版本和架构 $version/$arch"; exit 1 ;;
+    esac
+
+    package="sing-box-${version}-linux-${arch}"
+    url="https://github.com/banls/sing-box-manager/releases/download/v${version}/${package}.tar.gz"
+    work_dir=$(mktemp -d) || exit 1
+    trap 'rm -rf -- "$work_dir"' EXIT
+    cd "$work_dir" || exit 1
+    info "从 banls/sing-box-manager 下载 sing-box v$version ($arch)..."
+    if ! curl -fsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 300 \
+        -o sing-box.tar.gz "$url"; then
+        err "下载失败，请检查网络或稍后重试 $url"
+        exit 1
+    fi
+    if ! printf '%s  sing-box.tar.gz\n' "$expected" | sha256sum -c -; then
+        err "安装包 SHA-256 校验失败，已停止安装"
+        exit 1
+    fi
+    tar -xzf sing-box.tar.gz "$package/sing-box" || exit 1
+    install -m 0755 "$package/sing-box" /usr/bin/sing-box
+)
+# END SING_BOX_DOWNLOAD
 
 # VLESS 链接解析和出站导入依赖 Python 标准库
 if ! command -v python3 &>/dev/null; then
@@ -51,43 +94,11 @@ if ! command -v jq &>/dev/null; then
     apt-get install -y jq 2>/dev/null || true
 fi
 
-# 安装 sing-box
+# 已安装的版本保持不变
 if ! command -v sing-box &>/dev/null; then
-    SING_VER="1.13.12"
-    ASSET="sing-box-${SING_VER}-linux-${ARCH}.tar.gz"
-    MIRROR_URL="https://github.com/banls/sing-box-manager/releases/download/v${SING_VER}/${ASSET}"
-    UPSTREAM_URL="https://github.com/SagerNet/sing-box/releases/download/v${SING_VER}/${ASSET}"
-
-    download_singbox() {
-        local url="$1" label="$2" timeout="$3"
-        rm -f sing-box.tar.gz
-        info "从 ${label} 下载..."
-        if curl -fsSL --max-time "$timeout" --retry 2 -o sing-box.tar.gz "$url" \
-            && [ -s sing-box.tar.gz ] \
-            && gzip -t sing-box.tar.gz 2>/dev/null; then
-            ok "${label} 下载成功"
-            return 0
-        fi
-        rm -f sing-box.tar.gz
-        return 1
-    }
-
-    info "下载 sing-box v${SING_VER} (${ARCH})..."
-    cd "$WORK_DIR"
-    if ! download_singbox "$UPSTREAM_URL" "GitHub 官方发布" 180 \
-        && ! download_singbox "$MIRROR_URL" "GitHub 仓库镜像" 120; then
-        err "下载失败，请手动下载:"
-        err "  官方发布  $UPSTREAM_URL"
-        err "  仓库镜像  $MIRROR_URL"
-        exit 1
-    fi
-    tar xzf sing-box.tar.gz
-    cp sing-box-*/sing-box /usr/bin/
-    chmod +x /usr/bin/sing-box
-    ok "sing-box 已安装: $(sing-box version 2>/dev/null | head -1)"
-else
-    ok "sing-box 已安装: $(sing-box version 2>/dev/null | head -1)"
+    download_sing_box
 fi
+ok "sing-box 已安装: $(sing-box version 2>/dev/null | head -1)"
 
 # 安装 systemd 服务
 if [ ! -f /usr/lib/systemd/system/sing-box.service ]; then
