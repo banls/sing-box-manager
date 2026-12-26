@@ -37,6 +37,13 @@ case "$UNAME_M" in
 esac
 info "检测到架构: $UNAME_M → $ARCH"
 
+# VLESS 链接解析和出站导入依赖 Python 标准库
+if ! command -v python3 &>/dev/null; then
+    info "安装 Python 3..."
+    apt-get update -qq
+    apt-get install -y python3
+fi
+
 # 安装 jq
 if ! command -v jq &>/dev/null; then
     info "安装 jq..."
@@ -140,7 +147,8 @@ echo -e "  ${GREEN}  安装完成! 🎉${NC}"
 echo -e "  ${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo
 echo "  快速开始:"
-echo "    sb add                # 添加 VMess 代理"
+echo "    sb add vless          # 粘贴 VLESS 链接（不回显）"
+echo "    sb add                # 添加 VMess 代理或粘贴 VLESS 链接"
 echo "    sb use <名称>          # 切换到该代理"
 echo "    sb route preset         # 加载常用直连域名"
 echo "    sb apply              # 应用配置"
