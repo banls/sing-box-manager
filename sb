@@ -1,10 +1,11 @@
 #!/bin/bash
 #===============================================================================
-# sb — sing-box 代理管理器 v1.2
+# sb — sing-box 代理管理器 v1.3
 # 像 nvm 管理 Node 一样管理 sing-box 代理
 #
 # 用法:
-#   sb add          交互式添加 VMess 代理
+#   sb add          输入 VMess 名称或粘贴 VLESS 链接
+#   sb add vless    隐藏输入 VLESS 链接
 #   sb list         列出所有代理
 #   sb use [name]   切换代理 (不带参数则交互选择)
 #   sb delete [name] 删除代理
@@ -22,6 +23,7 @@
 #===============================================================================
 
 set -euo pipefail
+umask 077
 
 #===== 颜色 =====
 RED='\033[0;31m';    GREEN='\033[0;32m';   YELLOW='\033[1;33m'
@@ -40,7 +42,7 @@ PROXY_DIR="$SB_HOME/proxies"
 CURRENT_LINK="$SB_HOME/current"
 ROUTE_FILE="$SB_HOME/domains.conf"
 BACKUP_DIR="$SB_HOME/backup"
-SINGBOX_CONF="/etc/sing-box/config.json"
+SINGBOX_CONF="${SINGBOX_CONF:-/etc/sing-box/config.json}"
 SINGBOX_RUN="/var/lib/sing-box"
 SINGBOX_BIN="${SINGBOX_BIN:-$(which sing-box 2>/dev/null || echo /usr/bin/sing-box)}"
 
@@ -61,7 +63,7 @@ require_root() {
 banner() {
     echo -e "${BOLD}${CYAN}"
     echo "  ╔═══════════════════════════════════════╗"
-    echo "  ║   sb — sing-box 代理管理器 v1.2      ║"
+    echo "  ║   sb — sing-box 代理管理器 v1.3      ║"
     echo "  ╚═══════════════════════════════════════╝"
     echo -e "${NC}"
 }
@@ -87,19 +89,21 @@ cmd_list() {
         return
     fi
 
-    printf "  %-4s %-18s %-22s %s\n" "" "名称" "服务器" "端口"
+    printf "  %-4s %-18s %-8s %-22s %s\n" "" "名称" "协议" "服务器" "端口"
     echo "  ─────────────────────────────────────────────────────"
 
     local i=1
     for f in "$PROXY_DIR"/*.json; do
         [ -f "$f" ] || continue
         local name=$(basename "$f" .json)
+        local protocol
+        protocol=$(sed -n 's/^[[:space:]]*"type"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$f" | head -1)
         local server=$(grep -o '"server"[[:space:]]*:[[:space:]]*"[^"]*"' "$f" | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
         local port=$(grep -o '"server_port"[[:space:]]*:[[:space:]]*[0-9]*' "$f" | head -1 | grep -o '[0-9]*$')
         local marker=" "
         [ "$name" = "$current" ] && marker="${GREEN}●${NC}"
-        printf "  ${marker} ${GREEN}%-3s${NC} ${CYAN}%-16s${NC} %-22s ${BOLD}%s${NC}\n" \
-            "[$i]" "$name" "$server" "$port"
+        printf "  ${marker} ${GREEN}%-3s${NC} ${CYAN}%-16s${NC} %-8s %-22s ${BOLD}%s${NC}\n" \
+            "[$i]" "$name" "${protocol^^}" "$server" "$port"
         ((i++)) || true
     done
     echo
@@ -107,18 +111,34 @@ cmd_list() {
     echo
 }
 
-#===== 交互式添加 VMess 代理 =====
+#===== 添加代理 =====
 cmd_add() {
     banner
-    echo -e "  ${BOLD}添加 VMess 代理${NC}"
+    if (( $# )); then
+        case "${1,,}" in
+            vless) shift; add_vless "$@" ;;
+            vless:*|vless\\:*) add_vless "$@" ;;
+            *) err "用法: sb add [vless | 'vless://…']"; return 1 ;;
+        esac
+        return
+    fi
+    echo -e "  ${BOLD}添加 VMess / VLESS 代理${NC}"
     echo "  ───────────────────────────"
     echo
 
     # 名称
     local name=""
     while [ -z "$name" ]; do
-        ask "代理名称 (如 jp-tokyo):"
+        ask "输入 VMess 代理名称，或粘贴 vless:// 链接:"
         read -r name
+        case "${name,,}" in
+            vless:*|vless\\:*) add_vless "$name"; return ;;
+        esac
+        if [[ "$name" == */* || "$name" == .* || "$name" == direct || "$name" == block ]]; then
+            err "代理名称无效或已保留"
+            name=""
+            continue
+        fi
         [ -z "$name" ] && err "名称不能为空"
         [ -f "$PROXY_DIR/$name.json" ] && err "代理 '$name' 已存在" && name=""
     done
@@ -178,6 +198,11 @@ cmd_add() {
 }
 JSON
 
+    finish_add "$name"
+}
+
+finish_add() {
+    local name="$1"
     echo
     ok "代理 '${GREEN}$name${NC}' 已添加 ✨"
     echo
@@ -186,7 +211,7 @@ JSON
     if [ -z "$(current_proxy)" ]; then
         cmd_use "$name"
     else
-        echo -e "  ${DIM}运行 'sb use $name' 切换到此代理${NC}"
+        printf "  ${DIM}运行 sb use %q 切换到此代理${NC}\n" "$name"
         echo
     fi
 }
@@ -234,7 +259,7 @@ cmd_use() {
         fi
     fi
 
-    if [ ! -f "$PROXY_DIR/$name.json" ]; then
+    if [[ "$name" == */* || ! -f "$PROXY_DIR/$name.json" ]]; then
         err "代理 '$name' 不存在"
         return 1
     fi
@@ -258,7 +283,7 @@ cmd_delete() {
 
     [ -z "$name" ] && err "请指定代理名称" && return 1
 
-    if [ ! -f "$PROXY_DIR/$name.json" ]; then
+    if [[ "$name" == */* || ! -f "$PROXY_DIR/$name.json" ]]; then
         err "代理 '$name' 不存在"
         return 1
     fi
@@ -427,7 +452,7 @@ cmd_route() {
 }
 
 #===== 生成 sing-box config.json =====
-generate_config() {
+generate_config() (
     local current
     current=$(current_proxy)
 
@@ -465,7 +490,10 @@ EOF2
 
     # 生成完整的 config.json
     # 使用 Python 或 jq 生成会更干净，但这里用 heredoc 保证兼容性
-    cat > /tmp/sb-config-gen.json << JSONGEN
+    local generated
+    generated=$(mktemp) || return 1
+    trap 'rm -f -- "$generated"' EXIT
+    cat > "$generated" << JSONGEN
 {
   "log": {
     "level": "info",
@@ -575,8 +603,8 @@ JSONGEN
 
     # 用 jq 格式化验证
     if command -v jq &>/dev/null; then
-        if jq empty /tmp/sb-config-gen.json 2>/dev/null; then
-            jq '.' /tmp/sb-config-gen.json > "$SINGBOX_CONF"
+        if jq empty "$generated" 2>/dev/null; then
+            jq '.' "$generated" > "$SINGBOX_CONF" || return 1
             ok "配置已生成并通过 JSON 验证"
         else
             err "生成的 JSON 无效，请检查代理和路由配置"
@@ -584,13 +612,12 @@ JSONGEN
         fi
     else
         # 没有 jq 就直接复制
-        cp /tmp/sb-config-gen.json "$SINGBOX_CONF"
+        cp "$generated" "$SINGBOX_CONF" || return 1
         warn "未安装 jq，跳过 JSON 验证 (建议: apt install jq)"
     fi
 
-    rm -f /tmp/sb-config-gen.json
-    return 0
-}
+    chmod 600 "$SINGBOX_CONF"
+)
 
 #===== 应用配置 =====
 cmd_apply() {
@@ -1048,78 +1075,184 @@ cmd_backup() {
     echo -e "  ${DIM}位置: $BACKUP_DIR/$backup_name${NC}"
 }
 
-#===== 从当前系统导入 =====
+#===== VLESS 链接和 sing-box 出站导入 =====
+add_vless() {
+    local uri="${1:-}" name
+    if (( $# > 1 )); then
+        err "请将完整的 VLESS 链接放在单引号内，或使用 sb add vless"
+        return 1
+    fi
+    if [[ -z "$uri" ]]; then
+        ask "粘贴 vless:// 链接并按回车（输入不回显）:"
+        IFS= read -rs uri || [[ -n "$uri" ]] || return 1
+        echo
+    fi
+    # 链接只通过文件描述符传递给 Python，避免出现在子进程参数或日志中。
+    name=$(import_profiles vless 3<<<"$uri") || return 1
+    finish_add "$name"
+}
+
+import_profiles() {
+    command -v python3 >/dev/null || { err "导入代理需要 Python 3，请先安装 python3"; return 1; }
+    python3 - "$1" "$PROXY_DIR" "$SINGBOX_CONF" "$ROUTE_FILE" "$CURRENT_LINK" <<'PYEOF'
+import json
+import os
+import re
+import sys
+import uuid
+from pathlib import Path
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+mode, directory, config_file, route_file, current_link = sys.argv[1:]
+directory = Path(directory)
+
+
+def fail(message):
+    sys.exit("  ✗ " + message)
+
+
+def valid_tag(tag):
+    return (isinstance(tag, str) and tag and not tag.startswith(".")
+            and tag not in {"direct", "block"} and len(tag.encode()) <= 250
+            and tag.isprintable() and not any(c in tag for c in '/\\"'))
+
+
+def parse_vless(link):
+    link = link.strip().replace(r"\://", "://", 1)
+    if not link.isprintable() or re.search(r"%(?![0-9a-fA-F]{2})", link):
+        fail("VLESS 链接包含非法字符或百分号编码")
+    uri = urlsplit(link)
+    if uri.scheme != "vless" or not uri.hostname or not uri.port or uri.password is not None:
+        fail("需要 vless://UUID@服务器:端口 格式的链接")
+    if uri.path not in ("", "/") or any(c.isspace() for c in uri.hostname):
+        fail("服务器地址无效，请通过 path 参数设置 WebSocket 路径")
+    user = str(uuid.UUID(unquote(uri.username or "")))
+    tag = unquote(uri.fragment, errors="strict").strip() or f"vless-{uri.hostname}-{uri.port}"
+    if not valid_tag(tag):
+        fail("节点名称无效或已保留，请修改链接末尾的 #名称")
+
+    params = {}
+    for key, value in parse_qsl(uri.query, keep_blank_values=True, errors="strict"):
+        if key in params or not value.isprintable():
+            fail("链接参数重复或含控制字符")
+        params[key] = value
+    security = params.get("security", "none").lower()
+    transport = params.get("type", "tcp").lower()
+    if params.get("encryption", "none").lower() != "none":
+        fail("仅支持 encryption=none")
+    if transport not in ("tcp", "ws") or security not in ("none", "tls"):
+        fail("仅支持 TCP 或 WebSocket 传输，安全层可选 TLS 或 none")
+    if params.get("allowInsecure", "0").lower() not in ("0", "false"):
+        fail("不支持禁用证书验证")
+    known = {"type", "security", "encryption", "sni", "fp", "alpn", "path",
+             "host", "flow", "allowInsecure", "headerType"}
+    if params.keys() - known or params.get("headerType", "none") != "none":
+        fail("链接包含尚未支持的 VLESS 参数")
+
+    out = {"type": "vless", "tag": tag, "server": uri.hostname,
+           "server_port": uri.port, "uuid": user}
+    if security == "tls":
+        tls = {"enabled": True, "server_name": params.get("sni") or uri.hostname}
+        fp = params.get("fp", "").lower()
+        if fp:
+            if fp not in {"chrome", "firefox", "safari", "edge", "ios", "android",
+                          "360", "qq", "random", "randomized"}:
+                fail("不支持的 TLS 指纹")
+            tls["utls"] = {"enabled": True, "fingerprint": fp}
+        if params.get("alpn"):
+            tls["alpn"] = [p.strip() for p in params["alpn"].split(",")]
+            if not all(tls["alpn"]):
+                fail("ALPN 参数无效")
+        out["tls"] = tls
+    elif any(params.get(k) for k in ("sni", "fp", "alpn")):
+        fail("使用 sni、fp 或 alpn 时需要 security=tls")
+
+    if transport == "ws":
+        path = params.get("path") or "/"
+        if not path.startswith("/"):
+            fail("WebSocket 路径必须以 / 开头")
+        ws = {"type": "ws", "path": path}
+        if params.get("host"):
+            ws["headers"] = {"Host": params["host"]}
+        out["transport"] = ws
+    elif params.get("path") or params.get("host"):
+        fail("WebSocket 的 path 和 host 需要 type=ws")
+    if params.get("flow"):
+        if (params["flow"], transport, security) != ("xtls-rprx-vision", "tcp", "tls"):
+            fail("仅支持 TCP + TLS 下的 xtls-rprx-vision")
+        out["flow"] = params["flow"]
+    return out
+
+
+def save(out):
+    path = directory / (out["tag"] + ".json")
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            json.dump(out, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+    except FileExistsError:
+        return False
+    return True
+
+
+if mode == "vless":
+    try:
+        with os.fdopen(3, encoding="utf-8") as handle:
+            profile = parse_vless(handle.read())
+    except (ValueError, UnicodeError):
+        fail("VLESS 链接无效，请检查 UUID、服务器、端口和 URL 编码")
+    if not save(profile):
+        fail("同名代理已存在，请修改链接末尾的 #名称")
+    print(profile["tag"])
+    sys.exit(0)
+
+with open(config_file, encoding="utf-8") as handle:
+    config = json.load(handle)
+
+tags = []
+for index, out in enumerate(config.get("outbounds", [])):
+    if out.get("type") not in ("vmess", "vless"):
+        continue
+    tag = out.setdefault("tag", f"imported_{index}")
+    if not valid_tag(tag):
+        print("  跳过名称无效或已保留的节点")
+        continue
+    if not save(out):
+        print(f"  跳过已存在的代理: {tag}")
+        continue
+    print(f"  ✓ 导入 {out['type'].upper()}: {tag}")
+    tags.append(tag)
+
+print(f"\n  共导入 {len(tags)} 个代理")
+if tags and not os.path.lexists(current_link):
+    os.symlink((directory / (tags[0] + ".json")).resolve(), current_link)
+    print(f"  默认激活: {tags[0]}")
+
+# 保留直连白名单，支持 sing-box 的字符串和数组两种写法。
+existing = set(Path(route_file).read_text(encoding="utf-8").splitlines())
+with open(route_file, "a", encoding="utf-8") as handle:
+    for rule in config.get("route", {}).get("rules", []):
+        if rule.get("outbound") != "direct":
+            continue
+        domains = rule.get("domain_suffix") or rule.get("domain") or []
+        for domain in [domains] if isinstance(domains, str) else domains:
+            if domain and domain not in existing:
+                handle.write(domain + "\n")
+                existing.add(domain)
+PYEOF
+}
+
 cmd_import() {
-    banner
+    if (( $# )); then
+        cmd_add "$@"
+        return
+    fi
     if [ ! -f "$SINGBOX_CONF" ]; then
         err "未找到 $SINGBOX_CONF"
         return 1
     fi
-
-    echo -e "  ${BOLD}从当前 sing-box 配置导入代理...${NC}"
-    echo
-
-    # 用 Python 提取 outbounds 中的 vmess 代理
-    python3 << PYEOF
-import json, os
-
-with open("$SINGBOX_CONF") as f:
-    config = json.load(f)
-
-proxy_dir = "$PROXY_DIR"
-os.makedirs(proxy_dir, exist_ok=True)
-
-count = 0
-for out in config.get("outbounds", []):
-    if out.get("type") == "vmess":
-        tag = out.get("tag", f"imported_{count}")
-        path = os.path.join(proxy_dir, f"{tag}.json")
-        proxy_json = {
-            "type": "vmess",
-            "tag": tag,
-            "server": out.get("server", ""),
-            "server_port": out.get("server_port", 0),
-            "uuid": out.get("uuid", ""),
-            "security": out.get("security", "auto"),
-            "alter_id": out.get("alter_id", 0)
-        }
-        with open(path, "w") as pf:
-            json.dump(proxy_json, pf, indent=2)
-        print(f"  ✓ 导入: {tag} → {out.get('server')}:{out.get('server_port')}")
-        count += 1
-
-print(f"\n  共导入 {count} 个代理")
-if count > 0 and not os.path.islink("$CURRENT_LINK"):
-    first = sorted(os.listdir(proxy_dir))[0]
-    os.symlink(os.path.join(proxy_dir, first), "$CURRENT_LINK")
-    print(f"  默认激活: {first.replace('.json', '')}")
-
-# 导入直连白名单 (route rules 中 outbound=direct 的域名)
-route_file = "$ROUTE_FILE"
-direct_domains = []
-for rule in config.get("route", {}).get("rules", []):
-    domains = rule.get("domain_suffix", rule.get("domain", []))
-    outbound = rule.get("outbound", "")
-    if domains and outbound == "direct":
-        for d in domains:
-            direct_domains.append(d)
-
-if direct_domains:
-    existing = set()
-    try:
-        with open(route_file) as rf:
-            existing = {line.strip() for line in rf if line.strip()}
-    except FileNotFoundError:
-        pass
-    new_added = [d for d in direct_domains if d not in existing]
-    if new_added:
-        with open(route_file, "a") as rf:
-            for d in new_added:
-                rf.write(d + "\n")
-        print(f"  导入 {len(new_added)} 条直连白名单规则")
-PYEOF
-
-    echo
+    info "从当前 sing-box 配置导入 VMess / VLESS 代理..."
+    import_profiles config
     cmd_list
 }
 
@@ -1190,6 +1323,13 @@ cmd_install() {
         ok "sing-box 已安装: $(sing-box version 2>/dev/null | head -1)"
     fi
 
+    # VLESS 链接解析和出站导入依赖 Python 标准库
+    if ! command -v python3 &>/dev/null; then
+        info "安装 Python 3..."
+        apt-get update -qq
+        apt-get install -y python3
+    fi
+
     # 安装 jq
     if ! command -v jq &>/dev/null; then
         info "安装 jq..."
@@ -1233,7 +1373,7 @@ UNIT
     ok "安装完成! 🎉"
     echo
     echo -e "  快速开始:"
-    echo -e "    ${GREEN}sb add${NC}         添加 VMess 代理"
+    echo -e "    ${GREEN}sb add${NC}         添加 VMess 或 VLESS 代理"
     echo -e "    ${GREEN}sb route add github.com${NC}  设置 GitHub 直连"
     echo -e "    ${GREEN}sb apply${NC}       应用配置并重启"
     echo
@@ -1337,7 +1477,8 @@ cmd_help() {
     banner
     echo -e "  ${BOLD}用法:  sb <命令> [参数]${NC}"
     echo
-    printf "  ${GREEN}%-22s${NC} %s\n" "add"        "交互式添加 VMess 代理"
+    printf "  ${GREEN}%-22s${NC} %s\n" "add"        "输入 VMess 名称或粘贴 VLESS 链接"
+    printf "  ${GREEN}%-22s${NC} %s\n" "add vless"  "隐藏输入 vless:// 链接（支持 TCP / WebSocket 和 TLS）"
     printf "  ${GREEN}%-22s${NC} %s\n" "list"       "列出所有代理"
     printf "  ${GREEN}%-22s${NC} %s\n" "use [name]" "切换活动代理 (不带参数交互选择)"
     printf "  ${GREEN}%-22s${NC} %s\n" "delete [name]" "删除代理"
@@ -1350,7 +1491,7 @@ cmd_help() {
     printf "  ${GREEN}%-22s${NC} %s\n" "status"     "查看当前状态"
     printf "  ${GREEN}%-22s${NC} %s\n" "doctor"     "诊断模式 (检查 TUN/路由/连通性)"
     printf "  ${GREEN}%-22s${NC} %s\n" "doctor"     "诊断模式 (检查 TUN/路由/连通性)"
-    printf "  ${GREEN}%-22s${NC} %s\n" "import"     "从现有配置导入代理"
+    printf "  ${GREEN}%-22s${NC} %s\n" "import [链接]" "从现有配置或 VLESS 链接导入代理"
     printf "  ${GREEN}%-22s${NC} %s\n" "backup"     "备份当前所有配置"
     printf "  ${GREEN}%-22s${NC} %s\n" "install"    "一键安装 (首次使用)"
     echo
@@ -1385,7 +1526,7 @@ main() {
         doctor)    cmd_doctor ;;
         doctor)    cmd_doctor ;;
         backup)    cmd_backup ;;
-        import)    cmd_import ;;
+        import)    cmd_import "$@" ;;
         install)   cmd_install "$@" ;;
         stop)       cmd_stop "$@" ;;
         start)      cmd_start "$@" ;;

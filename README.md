@@ -13,7 +13,35 @@
 
 命令会先完整下载[安装脚本](./install.sh)，下载成功后才以 root 权限执行。脚本会安装 `sb`，保留已有的 sing-box，并在首次创建 systemd 服务时启用开机自启。
 
-安装完成后，运行 `sb help` 查看命令。首次配置可依次运行以下命令。
+安装完成后，运行 `sb help` 查看命令。以下示例均使用同一账号管理节点，root 用户可省略 `sudo`。
+
+### 添加 VLESS 节点
+
+运行下面的命令，按提示粘贴完整的 `vless://` 分享链接，再按回车。输入时终端不会显示链接，也不会把它写进 shell 命令历史。
+
+```bash
+sudo sb add vless
+```
+
+第一条代理会自动选中。已有其他节点时，用 `sudo sb list` 查看名称和协议，再用 `sudo sb use` 切换。确认当前节点后，运行 `sudo sb apply` 生成配置、校验并重启服务。此操作会启用 TUN，可能影响当前 SSH 连接。
+
+<details>
+<summary>VLESS 链接格式与参数</summary>
+
+以下使用示例域名和虚构 UUID，仅展示格式。
+
+```text
+vless://123e4567-e89b-42d3-a456-426614174000@example.com:443?encryption=none&security=tls&sni=tls.example.com&fp=chrome&type=ws&host=ws.example.com&path=%2Fsocket#demo
+```
+
+- 链接末尾的 `#demo` 是节点名称，支持 URL 编码。省略时根据服务器和端口命名。重名时保留原节点，请修改链接末尾的名称后重新添加。
+- 支持 `type=tcp` 和 `type=ws`，支持 `security=none` 或 `security=tls`。VLESS 加密参数仅支持 `encryption=none`。TCP + TLS 可用 `flow=xtls-rprx-vision`。
+- WebSocket 的 `host` 和 `path` 分别设置请求头和路径。TLS 使用 `sni`、`alpn` 和可选的 `fp`。使用 `fp` 需要 sing-box 编译时包含 `with_utls`。
+- 也可使用 `sb add 'vless://…'` 或 `sb import 'vless://…'`。命令行传参可能留下历史记录，真实链接建议通过 `sb add vless` 输入。
+
+</details>
+
+### 添加 VMess 节点
 
 ```bash
 sudo sb add      # 添加代理
@@ -39,7 +67,7 @@ sudo bash install.sh
 ## ✨ 特性
 
 - **交互式管理** — 添加/删除/切换代理，无需手写 JSON
-- **多代理管理** — 支持多个 VMess 代理，一键切换
+- **多代理管理** — 支持 VMess 和 VLESS 节点混合管理、切换和导入
 - **域名路由** — 指定域名绕过代理直连
 - **预设规则** — `sb route preset` 将腾讯元宝、GitHub 等域名加入直连白名单
 - **自动配置** — 自动生成 sing-box config.json，DNS/路由/TUN 全配置
@@ -56,11 +84,12 @@ sudo bash install.sh
 ### 代理管理
 
 ```bash
-sb add                    # 交互式添加 VMess 代理
+sb add                    # 输入 VMess 名称或粘贴 VLESS 链接
+sb add vless              # 隐藏输入 VLESS 分享链接
 sb list                   # 列出所有代理
 sb use [name]             # 切换活动代理（不带参数交互选择）
 sb delete [name]          # 删除代理
-sb import                 # 从现有 sing-box 配置导入
+sb import                 # 导入现有配置中的 VMess / VLESS 节点，跳过重名项
 ```
 
 ### 服务控制
@@ -153,6 +182,12 @@ MIT
 - **nethunterpro** — WiFi 热点 + 无屏配网，`https://github.com/banls/nethunterpro`
 
 ## 📋 更新日志
+
+### v1.3
+
+- 支持 VLESS 分享链接、WebSocket 和 TLS，节点列表显示协议。
+- 从 sing-box 配置导入时保留 TLS、传输层等嵌套字段。新增节点文件的权限为 `0600`。
+- 链接解析使用 Python 3 标准库。Linux 下可用 `python3 -B -m unittest discover -s tests -v` 运行离线回归测试。
 
 ### v1.2.1
 
